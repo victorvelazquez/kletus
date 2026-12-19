@@ -10,3 +10,5 @@ useDefault = true
 id = "kletus-test-secret"
 description = "Kletus test marker, never a real secret"
 regex = '''KLETUS_TEST_SECRET_[A-Z0-9]{16}'''
+
+# Contrast line for a test pull request.
