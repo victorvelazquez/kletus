@@ -1,6 +1,7 @@
 import eslint from "@eslint/js";
 import { defineConfig, globalIgnores } from "eslint/config";
 import tseslint from "typescript-eslint";
+import boundaries from "./eslint.boundaries.js";
 
 export default defineConfig(
   globalIgnores(["dist/"]),
@@ -14,4 +15,5 @@ export default defineConfig(
       },
     },
   },
+  boundaries,
 );
