@@ -43,7 +43,7 @@ to E3) and metrics (M1 to M7) are defined in the
 | ID | Task | Status |
 | --- | --- | --- |
 | T1.1 | Configuration: schema, loading and validation, and how a repository declares its commands | done |
-| T1.2 | Git module: diff against the base branch, added lines, touched tests and changed dependencies | pending |
+| T1.2 | Git module: diff against the base branch, added lines, touched tests and changed dependencies | partial |
 | T1.3 | Finding and check contracts, and the runner that executes the checks of a risk level | pending |
 | T1.4 | JSON and human-readable output, with exit codes | pending |
 | T1.5 | Risk engine driven by signals and paths, and the `risk` command | pending |

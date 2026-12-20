@@ -1,0 +1,41 @@
+import { findCommit } from "./base.js";
+import { decodeStrict, GitError, runGit } from "./git.js";
+
+const BOM = "\uFEFF";
+
+/**
+ * The content of a file as a commit has it, whatever is on disk, without a
+ * leading byte order mark. Returns null when the commit does not have the
+ * file. A symbolic link is not followed: its content is the path it points to.
+ */
+export function readFileAt(
+  root: string,
+  commit: string,
+  path: string,
+): string | null {
+  const id = findCommit(root, commit);
+  if (id === null) {
+    throw new GitError(`commit ${commit} does not exist`);
+  }
+  if (path === "" || path.endsWith("/")) {
+    throw new GitError(`"${path}" is not the path of a file`);
+  }
+  const listing = decodeStrict(
+    runGit(root, ["ls-tree", "-z", "--end-of-options", id, "--", path]),
+  );
+  if (listing === "") return null;
+
+  // One entry: "<mode> <type> <object>\t<path>", ended by a null byte.
+  const entries = listing.split("\0").filter((entry) => entry !== "");
+  const match = /^\d+ (\w+) ([0-9a-f]+)\t(.*)$/su.exec(entries[0] ?? "");
+  if (
+    entries.length !== 1 ||
+    match?.[1] !== "blob" ||
+    match[2] === undefined ||
+    match[3] !== path
+  ) {
+    throw new GitError(`${path} is not a file in commit ${commit}`);
+  }
+  const content = runGit(root, ["cat-file", "blob", match[2]]).toString("utf8");
+  return content.startsWith(BOM) ? content.slice(BOM.length) : content;
+}
