@@ -1,5 +1,6 @@
 export { findRoot, resolveBase } from "./base.js";
 export type { Base } from "./base.js";
+export { groupsOf, touched } from "./classify.js";
 export { readChange } from "./diff.js";
 export type { AddedLine, Change, FileChange } from "./diff.js";
 export { GitError, runGit, tryGit } from "./git.js";
