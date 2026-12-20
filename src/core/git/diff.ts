@@ -1,8 +1,9 @@
-// What a change adds and removes: a commit compared with what is on disk, for
-// the files Git tracks. That takes in what is committed, what is staged and
-// what is not staged yet.
+// What a change adds and removes: a commit compared with what is on disk.
+// That takes in what is committed, what is staged, what is not staged yet and
+// the new files Git does not track and does not ignore.
 
 import { decodeStrict, GitError, runGit } from "./git.js";
+import { readUntracked } from "./untracked.js";
 
 export interface AddedLine {
   /** Line number in the new version of the file, starting at 1. */
@@ -185,8 +186,9 @@ function readSections(patch: string): Lines[] {
 }
 
 /**
- * The change between a commit and what is on disk, for the files Git tracks:
- * what is committed after it, what is staged and what is not staged.
+ * The change between a commit and what is on disk: what is committed after
+ * it, what is staged, what is not staged and the files Git does not track and
+ * does not ignore.
  */
 export function readChange(root: string, mergeBase: string): Change {
   const entries = readFiles(diff(root, mergeBase, ["--raw", "-z"]));
@@ -216,6 +218,10 @@ export function readChange(root: string, mergeBase: string): Change {
     }
     return file;
   });
+  // A path can be in both lists, such as a file removed from the index that
+  // is still on disk. The entry of the diff stays.
+  const tracked = new Set(files.map((file) => file.path));
+  files.push(...readUntracked(root, tracked));
   files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return { files };
 }
