@@ -1,0 +1,4 @@
+{
+  "test": ["python3", "-m", "unittest"],
+  "check": ["python3", "-m", "py_compile", "add.py", "test_add.py"]
+}

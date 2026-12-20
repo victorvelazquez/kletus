@@ -4,7 +4,7 @@ import tseslint from "typescript-eslint";
 import boundaries from "./eslint.boundaries.js";
 
 export default defineConfig(
-  globalIgnores(["dist/"]),
+  globalIgnores(["dist/", "tests/fixtures/"]),
   eslint.configs.recommended,
   tseslint.configs.strictTypeChecked,
   {
