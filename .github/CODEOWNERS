@@ -1,0 +1,20 @@
+# The protected paths: a change to any of them is risk level 3.
+# Review by code owners is not enforced on GitHub yet.
+
+/.github/ @victorvelazquez
+/AGENTS.md @victorvelazquez
+/eslint.config.js @victorvelazquez
+/eslint.boundaries.js @victorvelazquez
+/tsconfig.json @victorvelazquez
+/tsconfig.build.json @victorvelazquez
+/vitest.config.ts @victorvelazquez
+/.prettierrc.json @victorvelazquez
+/package.json @victorvelazquez
+/package-lock.json @victorvelazquez
+/.npmrc @victorvelazquez
+/.nvmrc @victorvelazquez
+/.gitleaks.toml @victorvelazquez
+/scripts/ @victorvelazquez
+/private-names.sha256 @victorvelazquez
+/LICENSE @victorvelazquez
+/SECURITY.md @victorvelazquez
