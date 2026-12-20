@@ -1,4 +1,13 @@
-import { existsSync, readFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { parse } from "yaml";
@@ -10,6 +19,7 @@ import {
   hashWords,
   main,
   parseList,
+  readFile,
   type Git,
   type Input,
   type Read,
@@ -117,7 +127,7 @@ test("--hash normalizes each word as the check does", () => {
 const LIST_PATH = "/lists/names";
 const NOTES = join("/repo", "docs/notes.md");
 
-function fakeGit(failing?: string): Git {
+function fakeGit(failing?: string, root = "/repo"): Git {
   return (_root, args) => {
     const [command] = args;
     const name =
@@ -126,7 +136,7 @@ function fakeGit(failing?: string): Git {
         : command;
     if (name === failing) return undefined;
     if (command === "rev-parse") {
-      return args.includes("--show-toplevel") ? "/repo\n" : "abc1234\n";
+      return args.includes("--show-toplevel") ? `${root}\n` : "abc1234\n";
     }
     if (command === "ls-files") return "docs/notes.md\0";
     if (command === "log") return "";
@@ -181,18 +191,40 @@ test("a file that no longer exists counts as empty, and its path is checked", ()
   expect(run({ [LIST_PATH]: `${fingerprint("notes")}\n` })).toBe(1);
 });
 
+/** Everything the check wrote, to the standard output and to the error one. */
+function printed(): string {
+  return [console.log, console.error]
+    .flatMap((stream) => vi.mocked(stream).mock.calls)
+    .map((call) => call.join(" "))
+    .join("\n");
+}
+
 test.each([
-  ["without a list", () => main([])],
-  ["with a list that does not exist", () => run({})],
-  ["with a list that holds no fingerprint", () => run({ [LIST_PATH]: "" })],
+  ["without a list", () => main([]), /^usage: /],
+  [
+    "with a list that does not exist",
+    () => run({}),
+    /cannot read \/lists\/names/,
+  ],
+  [
+    "with a list that holds no fingerprint",
+    () => run({ [LIST_PATH]: "" }),
+    /\/lists\/names holds no fingerprint/,
+  ],
   [
     "when git ls-files fails",
     () => run({ [LIST_PATH]: GOOD_LIST }, "ls-files"),
+    /git ls-files failed/,
   ],
-  ["when git log fails", () => run({ [LIST_PATH]: GOOD_LIST }, "log")],
+  [
+    "when git log fails",
+    () => run({ [LIST_PATH]: GOOD_LIST }, "log"),
+    /git log failed/,
+  ],
   [
     "when the base commit cannot be resolved, outside the CI too",
     () => run({ [LIST_PATH]: GOOD_LIST }, "rev-parse --verify"),
+    /the base commit cannot be resolved/,
   ],
   [
     "when a file exists and cannot be read",
@@ -201,9 +233,50 @@ test.each([
         [LIST_PATH]: GOOD_LIST,
         [NOTES]: Object.assign(new Error("denied"), { code: "EACCES" }),
       }),
+    /cannot read docs\/notes\.md/,
   ],
-])("the check cannot run %s, and ends with code 2", (_case, attempt) => {
-  expect(attempt()).toBe(2);
+  [
+    "when something unexpected throws",
+    () => {
+      vi.spyOn(process, "cwd").mockImplementation(() => {
+        throw new Error("the working folder is gone");
+      });
+      return main(["--list", LIST_PATH]);
+    },
+    /unexpected error/,
+  ],
+])(
+  "the check cannot run %s, and ends with code 2",
+  (_case, attempt, message) => {
+    expect(attempt()).toBe(2);
+    expect(printed()).toMatch(message);
+    expect(printed()).not.toMatch(/no match/);
+  },
+);
+
+test("the real reader tells a missing file from one it cannot read", () => {
+  const root = mkdtempSync(join(tmpdir(), "kletus-names-"));
+  const list = join(root, "list");
+  const notes = join(root, "docs/notes.md");
+  const tools = { git: fakeGit(undefined, root), read: readFile };
+
+  try {
+    writeFileSync(list, GOOD_LIST);
+    // docs/notes.md is in the index and not in the folder: it counts as empty.
+    expect(readFile(notes)).toBeUndefined();
+    expect(check(list, tools)).toBe(0);
+
+    // The file exists and nobody may read it. The superuser reads anything.
+    mkdirSync(join(root, "docs"));
+    writeFileSync(notes, "nothing here");
+    chmodSync(notes, 0o000);
+    if (process.getuid?.() === 0) return;
+    expect(() => readFile(notes)).toThrow();
+    expect(check(list, tools)).toBe(2);
+    expect(printed()).toMatch(/cannot read docs\/notes\.md/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("a list with a line that is not a fingerprint fails the check", () => {

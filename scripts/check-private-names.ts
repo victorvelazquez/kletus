@@ -237,7 +237,7 @@ function runGit(root: string, args: string[]): string | undefined {
 }
 
 /** A file that does not exist reads as undefined. Any other error throws. */
-function readFile(path: string): string | undefined {
+export function readFile(path: string): string | undefined {
   try {
     return readFileSync(path, "utf8");
   } catch (error) {
@@ -379,7 +379,7 @@ function hash(): number {
   return hashes.length > 0 ? 0 : 2;
 }
 
-export function main(args: string[]): number {
+function run(args: string[]): number {
   const [option, value] = args;
   if (option === "--hash" && args.length === 1) return hash();
   if (option === "--list" && value !== undefined && args.length === 2) {
@@ -389,6 +389,16 @@ export function main(args: string[]): number {
     "usage: node scripts/check-private-names.ts (--list <file> | --hash)",
   );
   return 2;
+}
+
+/** Whatever goes wrong ends with code 2: code 1 only means a name was found. */
+export function main(args: string[]): number {
+  try {
+    return run(args);
+  } catch (error) {
+    const kind = error instanceof Error ? error.name : "unknown error";
+    return cannotRun(`the check stopped on an unexpected error (${kind})`);
+  }
 }
 
 if (import.meta.main) {
