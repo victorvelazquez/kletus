@@ -299,6 +299,43 @@ test("the files come out sorted by path, whatever order Git is told to use", () 
   });
 });
 
+// With diff.submodule in "log" or "diff", Git writes a submodule in another
+// form, which is not a section of the patch.
+test.each(["log", "diff"])(
+  "diff.submodule=%s does not change a change that moves a submodule",
+  (mode) => {
+    const repo = createRepo();
+    repo.git("config", "diff.submodule", mode);
+    repo.git("init", "--quiet", "--initial-branch=main", "sub");
+    const inner = (...args: string[]): string => repo.git("-C", "sub", ...args);
+    repo.writeFile("sub/inner.txt", "one\n");
+    inner("add", "--all");
+    inner("commit", "--quiet", "--message", "First");
+    const mergeBase = prepare(repo, { "a.txt": "a\n", "z.txt": "z\n" });
+    repo.writeFile("sub/inner.txt", "two\n");
+    repo.writeFile("sub/other.txt", "new\n");
+    inner("add", "--all");
+    inner("commit", "--quiet", "--message", "Second");
+    repo.writeFile("a.txt", "a2\n");
+    repo.writeFile("z.txt", "z2\nz3\n");
+    repo.commit("Move the submodule");
+
+    expect(readChange(repo.dir, mergeBase)).toEqual({
+      files: [
+        file("a.txt", { added: [{ line: 1, text: "a2" }], deleted: 1 }),
+        file("sub", { binary: true }),
+        file("z.txt", {
+          added: [
+            { line: 1, text: "z2" },
+            { line: 2, text: "z3" },
+          ],
+          deleted: 1,
+        }),
+      ],
+    });
+  },
+);
+
 test("readChange counts what is staged and what is not staged", () => {
   const repo = createRepo();
   const mergeBase = prepare(repo, { "notes.txt": "one\n" });

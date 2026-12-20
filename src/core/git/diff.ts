@@ -39,6 +39,7 @@ const DIFF = [
   "-M",
   "--diff-algorithm=myers",
   "--inter-hunk-context=0",
+  "--submodule=short",
 ];
 
 const STATUSES: Record<string, FileChange["status"]> = {
