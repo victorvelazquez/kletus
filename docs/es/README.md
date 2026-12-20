@@ -6,4 +6,4 @@ Se leen en este orden:
 
 1. [Diseño de referencia](reference-design.md): las reglas. Principios, niveles de riesgo, controles, veredicto y escalones de confianza.
 2. [Cómo se construiría desde cero](construction.md): la herramienta que aplica esas reglas al código.
-3. Diseño de la fábrica: la línea completa, de la idea al software en operación.
+3. [Diseño de la fábrica](factory-design.md): la línea completa, de la idea al software en operación.

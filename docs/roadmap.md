@@ -35,7 +35,7 @@ to E3) and metrics (M1 to M7) are defined in the
 | T0.8 | Threat model: the security matrix as a checklist in the repository | done |
 | T0.9 | Verify safeguard 1 on a private repository on the free plan: a read-only account that proposes changes from its fork | done |
 | T0.10 | Open-source project files (how to contribute, how to report a vulnerability) and a check that keeps private names out of the repository | done |
-| T0.11 | Publish the design documents, in Spanish, and this roadmap | partial |
+| T0.11 | Publish the design documents, in Spanish, and this roadmap | done |
 | T0.12 | Translate the design documents into English | pending |
 
 ## Milestone 1. Local core
