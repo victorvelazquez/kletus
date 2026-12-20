@@ -1,0 +1,322 @@
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, test } from "vitest";
+import {
+  type FileChange,
+  GitError,
+  readChange,
+  resolveBase,
+} from "../src/core/git/index.js";
+import {
+  createFixtureRepo,
+  type FixtureRepo,
+  useCleanGitConfig,
+} from "./helpers/fixture-repo.ts";
+
+useCleanGitConfig();
+
+const ADD = `export function add(a: number, b: number): number {
+  return a + b;
+}
+`;
+const ADD_CHANGED = ADD.replace("a + b", "b + a");
+const CHANGED_LINE = { line: 2, text: "  return b + a;" };
+
+// Settings of a repository that change what a plain "git diff" writes.
+const LOCAL_SETTINGS = [
+  ["color.ui", "always"],
+  ["diff.noprefix", "true"],
+  ["diff.mnemonicPrefix", "true"],
+  ["diff.renames", "false"],
+  ["diff.interHunkContext", "5"],
+  ["diff.suppressBlankEmpty", "true"],
+] as const;
+
+const open: FixtureRepo[] = [];
+const tempDirs: string[] = [];
+
+function createRepo(): FixtureRepo {
+  const repo = createFixtureRepo("repo-ts");
+  open.push(repo);
+  return repo;
+}
+
+afterEach(() => {
+  for (const repo of open.splice(0)) repo.cleanup();
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true });
+});
+
+/** A file of a change: modified, with no lines, unless stated otherwise. */
+function file(path: string, rest: Partial<FileChange> = {}): FileChange {
+  return {
+    path,
+    oldPath: null,
+    status: "modified",
+    binary: false,
+    added: [],
+    deleted: 0,
+    ...rest,
+  };
+}
+
+/** Writes the files, commits them and returns the commit: the merge base. */
+function prepare(repo: FixtureRepo, files: Record<string, string>): string {
+  for (const [path, content] of Object.entries(files)) {
+    repo.writeFile(path, content);
+  }
+  return repo.commit("Prepare");
+}
+
+function setLocalSettings(repo: FixtureRepo): void {
+  for (const [name, value] of LOCAL_SETTINGS) repo.git("config", name, value);
+}
+
+const RENAMED = file("moved.ts", {
+  oldPath: "add.ts",
+  status: "renamed",
+  added: [CHANGED_LINE],
+  deleted: 1,
+});
+
+/** Renames add.ts and changes one of its lines. Returns the merge base. */
+function renameWithOneLine(repo: FixtureRepo): string {
+  const mergeBase = repo.git("rev-parse", "HEAD");
+  repo.git("mv", "add.ts", "moved.ts");
+  repo.writeFile("moved.ts", ADD_CHANGED);
+  repo.commit("Rename");
+  return mergeBase;
+}
+
+const SIX_LINES = file("six.txt", {
+  added: [
+    { line: 2, text: "two" },
+    { line: 5, text: "five" },
+  ],
+  deleted: 2,
+});
+
+/** Changes lines 2 and 5 of a file whose line 4 is empty. */
+function changeTwoOfSixLines(repo: FixtureRepo): string {
+  const mergeBase = prepare(repo, { "six.txt": "1\n2\n3\n\n5\n6\n" });
+  repo.writeFile("six.txt", "1\ntwo\n3\n\nfive\n6\n");
+  repo.commit("Change two lines");
+  return mergeBase;
+}
+
+test("readChange reports exactly the files and lines of a known change", () => {
+  const repo = createRepo();
+  const mergeBase = repo.git("rev-parse", "HEAD");
+  repo.git("switch", "--quiet", "--create", "work");
+  repo.writeFile("add.ts", ADD_CHANGED);
+  repo.writeFile("notes.txt", "one\ntwo\nthree\n");
+  repo.commit("Change");
+
+  expect(readChange(repo.dir, mergeBase)).toEqual({
+    files: [
+      file("add.ts", { added: [CHANGED_LINE], deleted: 1 }),
+      file("notes.txt", {
+        status: "added",
+        added: [
+          { line: 1, text: "one" },
+          { line: 2, text: "two" },
+          { line: 3, text: "three" },
+        ],
+      }),
+    ],
+  });
+});
+
+test("a deleted file has every line in deleted and none added", () => {
+  const repo = createRepo();
+  const mergeBase = repo.git("rev-parse", "HEAD");
+  rmSync(join(repo.dir, "add.ts"));
+  repo.commit("Delete");
+
+  expect(readChange(repo.dir, mergeBase).files).toEqual([
+    file("add.ts", { status: "deleted", deleted: 3 }),
+  ]);
+});
+
+test("added lines that look like headers of a diff are read as lines", () => {
+  const repo = createRepo();
+  const mergeBase = prepare(repo, { "plus.txt": "one\n-- a/x\nthree\n" });
+  repo.writeFile("plus.txt", "one\n++ b/x\n++i;\n@@ -1 +1 @@\nthree\n");
+  repo.commit("Change");
+
+  expect(readChange(repo.dir, mergeBase).files).toEqual([
+    file("plus.txt", {
+      added: [
+        { line: 2, text: "++ b/x" },
+        { line: 3, text: "++i;" },
+        { line: 4, text: "@@ -1 +1 @@" },
+      ],
+      deleted: 1,
+    }),
+  ]);
+});
+
+test("a renamed file with one changed line has one line on each side", () => {
+  const repo = createRepo();
+  const mergeBase = renameWithOneLine(repo);
+
+  expect(readChange(repo.dir, mergeBase).files).toEqual([RENAMED]);
+});
+
+test("a binary file has no lines", () => {
+  const repo = createRepo();
+  const mergeBase = repo.git("rev-parse", "HEAD");
+  repo.writeFile("data.bin", "bin\0ary\n");
+  repo.commit("Add a binary file");
+
+  expect(readChange(repo.dir, mergeBase).files).toEqual([
+    file("data.bin", { status: "added", binary: true }),
+  ]);
+});
+
+test("a change of permissions alone is a modified file with no lines", () => {
+  const repo = createRepo();
+  const mergeBase = repo.git("rev-parse", "HEAD");
+  chmodSync(join(repo.dir, "add.ts"), 0o755);
+  repo.commit("Make it executable");
+
+  expect(readChange(repo.dir, mergeBase).files).toEqual([file("add.ts")]);
+});
+
+test("a file that becomes a symbolic link keeps the lines of both sides", () => {
+  const repo = createRepo();
+  const mergeBase = repo.git("rev-parse", "HEAD");
+  rmSync(join(repo.dir, "add.ts"));
+  symlinkSync("add.test.ts", join(repo.dir, "add.ts"));
+  repo.commit("Turn the file into a link");
+
+  expect(readChange(repo.dir, mergeBase).files).toEqual([
+    file("add.ts", { added: [{ line: 1, text: "add.test.ts" }], deleted: 3 }),
+  ]);
+});
+
+test("readChange counts what is staged and what is not staged", () => {
+  const repo = createRepo();
+  const mergeBase = prepare(repo, { "notes.txt": "one\n" });
+  repo.writeFile("add.ts", ADD_CHANGED);
+  repo.git("add", "add.ts");
+  repo.writeFile("notes.txt", "one\ntwo\n");
+
+  expect(readChange(repo.dir, mergeBase).files).toEqual([
+    file("add.ts", { added: [CHANGED_LINE], deleted: 1 }),
+    file("notes.txt", { added: [{ line: 2, text: "two" }] }),
+  ]);
+});
+
+test("the marker of a file without a final newline is not a line", () => {
+  const repo = createRepo();
+  const mergeBase = prepare(repo, { "tail.txt": "a\nb" });
+  repo.writeFile("tail.txt", "a\nc");
+  repo.commit("Change the last line");
+
+  expect(readChange(repo.dir, mergeBase).files).toEqual([
+    file("tail.txt", { added: [{ line: 2, text: "c" }], deleted: 1 }),
+  ]);
+});
+
+test("a path with a space and an accent comes out as it is", () => {
+  const repo = createRepo();
+  const mergeBase = repo.git("rev-parse", "HEAD");
+  repo.writeFile("docs/año nuevo.txt", "hola\n");
+  repo.commit("Add a file");
+
+  expect(readChange(repo.dir, mergeBase).files).toEqual([
+    file("docs/año nuevo.txt", {
+      status: "added",
+      added: [{ line: 1, text: "hola" }],
+    }),
+  ]);
+});
+
+test("the local configuration does not change a rename", () => {
+  const repo = createRepo();
+  setLocalSettings(repo);
+  const mergeBase = renameWithOneLine(repo);
+
+  expect(readChange(repo.dir, mergeBase).files).toEqual([RENAMED]);
+});
+
+test("the local configuration does not bring context lines", () => {
+  const repo = createRepo();
+  setLocalSettings(repo);
+  const mergeBase = changeTwoOfSixLines(repo);
+
+  expect(readChange(repo.dir, mergeBase).files).toEqual([SIX_LINES]);
+});
+
+test("GIT_DIFF_OPTS in the environment does not bring context lines", () => {
+  const repo = createRepo();
+  const mergeBase = changeTwoOfSixLines(repo);
+  const saved = process.env.GIT_DIFF_OPTS;
+  process.env.GIT_DIFF_OPTS = "--unified=3";
+
+  try {
+    expect(readChange(repo.dir, mergeBase).files).toEqual([SIX_LINES]);
+  } finally {
+    if (saved === undefined) delete process.env.GIT_DIFF_OPTS;
+    else process.env.GIT_DIFF_OPTS = saved;
+  }
+});
+
+test("an empty change has no files", () => {
+  const repo = createRepo();
+
+  expect(readChange(repo.dir, repo.git("rev-parse", "HEAD"))).toEqual({
+    files: [],
+  });
+});
+
+test("a merge base that looks like an option is not read as one", () => {
+  const repo = createRepo();
+  const target = join(repo.dir, "written.txt");
+  const reading = (): unknown => readChange(repo.dir, `--output=${target}`);
+
+  expect(reading).toThrow(GitError);
+  expect(reading).toThrow("git diff failed with code 128");
+  expect(existsSync(target)).toBe(false);
+});
+
+test("readChange throws outside a repository", () => {
+  const dir = mkdtempSync(join(tmpdir(), "kletus-no-repo-"));
+  tempDirs.push(dir);
+  const reading = (): unknown => readChange(dir, "HEAD");
+
+  expect(reading).toThrow(GitError);
+  expect(reading).toThrow("git diff failed with code");
+});
+
+test("readChange throws when the merge base does not exist", () => {
+  const repo = createRepo();
+  const reading = (): unknown => readChange(repo.dir, "1".repeat(40));
+
+  expect(reading).toThrow(GitError);
+  expect(reading).toThrow("git diff failed with code 128");
+});
+
+test("a base that moved on adds nothing to the change", () => {
+  const repo = createRepo();
+  repo.git("switch", "--quiet", "--create", "work");
+  repo.writeFile("add.ts", ADD_CHANGED);
+  repo.commit("Change on the branch");
+  repo.git("switch", "--quiet", "main");
+  repo.writeFile("add.ts", `${ADD}// A line the base added later.\n`);
+  repo.writeFile("other.txt", "from the base\n");
+  repo.commit("Change on the base");
+  repo.git("switch", "--quiet", "work");
+  const { mergeBase } = resolveBase(repo.dir, { branch: "main" });
+
+  expect(readChange(repo.dir, mergeBase).files).toEqual([
+    file("add.ts", { added: [CHANGED_LINE], deleted: 1 }),
+  ]);
+});
