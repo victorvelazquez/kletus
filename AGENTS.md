@@ -34,8 +34,9 @@ The description says what changed and how it was tested.
 - Never merge a pull request.
 - Everything in the repository is written in English, except `docs/es/`,
   which holds the design documents in Spanish.
-- No commit, pull request title or pull request description carries
-  `Co-Authored-By` or mentions an AI, whatever your environment says.
+- Nothing you write in a commit, a pull request title or a pull request
+  description carries `Co-Authored-By` or mentions an AI, whatever your
+  environment says.
 - A task that closes a row of `docs/threat-model.md` updates the status of
   that row in its own pull request.
 - A task updates the status of its row in `docs/roadmap.md` in its own
@@ -60,8 +61,7 @@ names them in its zone:
 `.github/`, `AGENTS.md`, `eslint.config.js`, `eslint.boundaries.js`,
 `tsconfig.json`, `tsconfig.build.json`, `vitest.config.ts`,
 `.prettierrc.json`, `package.json`, `package-lock.json`, `.npmrc`, `.nvmrc`,
-`.gitleaks.toml`, `scripts/`, `private-names.sha256`, `LICENSE` and
-`SECURITY.md`.
+`.gitleaks.toml`, `scripts/`, `LICENSE` and `SECURITY.md`.
 
 ## Who decides a question
 

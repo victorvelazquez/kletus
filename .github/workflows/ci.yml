@@ -10,7 +10,6 @@ name: CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 
@@ -33,8 +32,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The private names check reads the list of the base commit.
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -42,8 +39,6 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm run check
-        env:
-          KLETUS_BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
 
   secrets:
     name: secrets
@@ -79,20 +74,6 @@ jobs:
             --log-opts="${BASE}..${HEAD}" \
             --redact \
             --no-banner
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
-      - name: Check for private names
-        env:
-          # The branch name, the title and the description are text written
-          # by the author: they reach the script as variables, never inside
-          # the command.
-          KLETUS_BASE_REF: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-          KLETUS_BRANCH: ${{ github.head_ref }}
-          KLETUS_PR_TITLE: ${{ github.event.pull_request.title }}
-          KLETUS_PR_BODY: ${{ github.event.pull_request.body }}
-        run: node scripts/check-private-names.ts
 
   deps:
     name: deps

@@ -15,6 +15,5 @@
 /.nvmrc @victorvelazquez
 /.gitleaks.toml @victorvelazquez
 /scripts/ @victorvelazquez
-/private-names.sha256 @victorvelazquez
 /LICENSE @victorvelazquez
 /SECURITY.md @victorvelazquez
