@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { afterAll, beforeAll } from "vitest";
 
 const projectRoot = join(import.meta.dirname, "..", "..");
 const fixturesDir = join(projectRoot, "tests", "fixtures");
@@ -30,6 +31,8 @@ export interface FixtureRepo {
   writeFile(relativePath: string, content: string): void;
   /** Commits every change in the copy and returns the new commit id. */
   commit(message: string): string;
+  /** Runs Git in the copy and returns its output, trimmed. */
+  git(...args: string[]): string;
   /** Runs one of the commands declared in the fixture's fixture.json. */
   run(command: FixtureCommand): CommandResult;
   /** Deletes the temporary copy. */
@@ -77,6 +80,38 @@ function git(dir: string, args: string[]): string {
   return result.stdout.trim();
 }
 
+const CLEAN_CONFIG = {
+  GIT_CONFIG_GLOBAL: devNull,
+  GIT_CONFIG_NOSYSTEM: "1",
+};
+
+/**
+ * For a test file that runs Git through the product code, which inherits the
+ * environment: turns off the global and system configuration while the file
+ * runs, so a setting of the machine cannot change a result.
+ */
+export function useCleanGitConfig(): void {
+  const saved = new Map<string, string | undefined>();
+
+  beforeAll(() => {
+    for (const [name, value] of Object.entries(CLEAN_CONFIG)) {
+      saved.set(name, process.env[name]);
+      process.env[name] = value;
+    }
+  });
+
+  afterAll(() => {
+    for (const [name, value] of saved) {
+      if (value === undefined) {
+        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+        delete process.env[name];
+      } else {
+        process.env[name] = value;
+      }
+    }
+  });
+}
+
 function isStringArray(value: unknown): value is string[] {
   return (
     Array.isArray(value) &&
@@ -119,6 +154,7 @@ export function createFixtureRepo(name: FixtureName): FixtureRepo {
       writeFileSync(target, content);
     },
     commit,
+    git: (...args) => git(dir, args),
     run(command) {
       const [program, ...args] = readCommand(dir, command);
       if (program === undefined) {
