@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 
-const ROOT_URL = new URL("../", import.meta.url);
+const ROOT_URL = new URL("../../", import.meta.url);
 const FILE_URL = new URL(".github/CODEOWNERS", ROOT_URL);
 
 const PROTECTED_PATHS = [
@@ -21,6 +21,7 @@ const PROTECTED_PATHS = [
   "scripts/",
   "LICENSE",
   "SECURITY.md",
+  "tests/guards/",
 ];
 
 const OWNER = /^@[\w-]+(?:\/[\w-]+)?$/;
@@ -71,8 +72,8 @@ function sample(paths: string[], owner = "@someone"): string {
   ].join("\n");
 }
 
-test("there are sixteen protected paths", () => {
-  expect(PROTECTED_PATHS).toHaveLength(16);
+test("there are seventeen protected paths", () => {
+  expect(PROTECTED_PATHS).toHaveLength(17);
 });
 
 test("every protected path has an owner and exists", () => {

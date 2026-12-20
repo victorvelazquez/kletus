@@ -1,7 +1,7 @@
 import { ESLint } from "eslint";
 import { describe, expect, test } from "vitest";
 import tseslint from "typescript-eslint";
-import boundaries from "../eslint.boundaries.js";
+import boundaries from "../../eslint.boundaries.js";
 
 // Only the boundary rules and the TypeScript parser, without the type-aware
 // rules, so the snippets below do not have to exist as project files.

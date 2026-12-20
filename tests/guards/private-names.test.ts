@@ -23,7 +23,7 @@ import {
   type Git,
   type Input,
   type Read,
-} from "../scripts/check-private-names.ts";
+} from "../../scripts/check-private-names.ts";
 
 // Invented words. No test uses a word of the real list.
 const WORD = "quivandor";
@@ -284,14 +284,14 @@ test("a list with a line that is not a fingerprint fails the check", () => {
 });
 
 test("the repository holds no list", () => {
-  expect(existsSync(new URL("../private-names.sha256", import.meta.url))).toBe(
-    false,
-  );
+  expect(
+    existsSync(new URL("../../private-names.sha256", import.meta.url)),
+  ).toBe(false);
 });
 
 test("npm run check does not run the private names check", () => {
   const manifest = JSON.parse(
-    readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+    readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
   ) as { scripts: Record<string, string> };
 
   expect(manifest.scripts.check).not.toMatch(/names/);
@@ -303,7 +303,7 @@ test("npm run check does not run the private names check", () => {
 test("the CI has no private names step and does not run again on an edit", () => {
   const workflow = parse(
     readFileSync(
-      new URL("../.github/workflows/ci.yml", import.meta.url),
+      new URL("../../.github/workflows/ci.yml", import.meta.url),
       "utf8",
     ),
   ) as {
