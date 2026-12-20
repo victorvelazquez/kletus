@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 500" role="img" aria-label="Todo cambio termina en uno de tres veredictos" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">
+  <title>Todo cambio termina en uno de tres veredictos</title>
+  <rect x="0" y="0" width="760" height="500" fill="#ffffff"/>
+  <defs>
+    <marker id="flujo-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#8a8a8a"/>
+    </marker>
+  </defs>
+  <text x="24" y="34" font-size="15" font-weight="600" fill="#1a1a1a">Todo cambio termina en uno de tres veredictos</text>
+  <text x="24" y="52" font-size="11.5" fill="#5c5c5c">Devolver al agente, escalar a la persona o fusionar</text>
+  <g fill="none" stroke="#8a8a8a" stroke-width="1.25">
+    <path d="M188 96H206" marker-end="url(#flujo-arrow)"/>
+    <path d="M370 96H388" marker-end="url(#flujo-arrow)"/>
+    <path d="M552 96H570" marker-end="url(#flujo-arrow)"/>
+    <path d="M652 122V170" marker-end="url(#flujo-arrow)"/>
+    <path d="M588 210H540" marker-end="url(#flujo-arrow)"/>
+    <path d="M364 210H288V122" marker-end="url(#flujo-arrow)"/>
+    <path d="M452 250V304" marker-end="url(#flujo-arrow)"/>
+    <path d="M652 250V290" marker-end="url(#flujo-arrow)"/>
+    <path d="M568 330H534" marker-end="url(#flujo-arrow)"/>
+    <path d="M652 370V424" marker-end="url(#flujo-arrow)"/>
+    <path d="M370 330H306" marker-end="url(#flujo-arrow)"/>
+  </g>
+  <g>
+    <rect x="24" y="70" width="164" height="52" rx="8" fill="none" stroke="#8a8a8a" stroke-width="1.25"/>
+    <text x="106" y="92" text-anchor="middle" fill="#1a1a1a">Tarea con criterios</text>
+    <text x="106" y="109" text-anchor="middle" fill="#1a1a1a">de aceptación</text>
+  </g>
+  <g>
+    <rect x="206" y="70" width="164" height="52" rx="8" fill="none" stroke="#8a8a8a" stroke-width="1.25"/>
+    <text x="288" y="92" text-anchor="middle" fill="#1a1a1a">El agente implementa</text>
+    <text x="288" y="109" text-anchor="middle" fill="#1a1a1a">y corre check</text>
+  </g>
+  <g>
+    <rect x="388" y="70" width="164" height="52" rx="8" fill="none" stroke="#8a8a8a" stroke-width="1.25"/>
+    <text x="470" y="92" text-anchor="middle" fill="#1a1a1a">PR: gate calcula</text>
+    <text x="470" y="109" text-anchor="middle" fill="#1a1a1a">el nivel de riesgo</text>
+  </g>
+  <g>
+    <rect x="570" y="70" width="164" height="52" rx="8" fill="none" stroke="#8a8a8a" stroke-width="1.25"/>
+    <text x="652" y="92" text-anchor="middle" fill="#1a1a1a">Controles del nivel</text>
+    <text x="652" y="109" text-anchor="middle" fill="#1a1a1a">y revisor</text>
+  </g>
+  <g>
+    <polygon points="588,210 652,170 716,210 652,250" fill="none" stroke="#8a8a8a" stroke-width="1.25"/>
+    <text x="652" y="214" text-anchor="middle" fill="#1a1a1a">¿Pasan?</text>
+  </g>
+  <g>
+    <polygon points="364,210 452,170 540,210 452,250" fill="none" stroke="#8a8a8a" stroke-width="1.25"/>
+    <text x="452" y="214" text-anchor="middle" fill="#1a1a1a">¿Quedan intentos?</text>
+  </g>
+  <g>
+    <polygon points="568,330 652,290 736,330 652,370" fill="none" stroke="#8a8a8a" stroke-width="1.25"/>
+    <text x="652" y="334" text-anchor="middle" fill="#1a1a1a">¿Requiere persona?</text>
+  </g>
+  <g>
+    <rect x="370" y="304" width="164" height="52" rx="8" fill="#2f6fde" fill-opacity="0.12" stroke="#2f6fde" stroke-width="2"/>
+    <text x="452" y="326" text-anchor="middle" font-weight="600" fill="#1a1a1a">Escalar: resumen</text>
+    <text x="452" y="343" text-anchor="middle" font-weight="600" fill="#1a1a1a">para la persona</text>
+  </g>
+  <g>
+    <rect x="142" y="304" width="164" height="52" rx="8" fill="none" stroke="#8a8a8a" stroke-width="1.25"/>
+    <text x="224" y="326" text-anchor="middle" fill="#1a1a1a">La persona aprueba,</text>
+    <text x="224" y="343" text-anchor="middle" fill="#1a1a1a">corrige o rechaza</text>
+  </g>
+  <g>
+    <rect x="570" y="424" width="164" height="52" rx="8" fill="#2f6fde" fill-opacity="0.12" stroke="#2f6fde" stroke-width="2"/>
+    <text x="652" y="454" text-anchor="middle" font-weight="600" fill="#1a1a1a">Fusionar</text>
+  </g>
+  <text x="564" y="202" text-anchor="middle" font-size="11.5" fill="#5c5c5c">no</text>
+  <text x="280" y="170" text-anchor="end" font-size="11.5" font-weight="600" fill="#1a1a1a">sí: devolver al agente</text>
+  <text x="460" y="282" font-size="11.5" fill="#5c5c5c">no</text>
+  <text x="660" y="274" font-size="11.5" fill="#5c5c5c">sí</text>
+  <text x="551" y="322" text-anchor="middle" font-size="11.5" fill="#5c5c5c">sí</text>
+  <text x="660" y="402" font-size="11.5" fill="#5c5c5c">no</text>
+  <text x="24" y="444" font-size="11.5" fill="#5c5c5c">Requiere persona: nivel 3, objeción del revisor sin resolver,</text>
+  <text x="24" y="460" font-size="11.5" fill="#5c5c5c">o nivel por encima del escalón de confianza del repo.</text>
+</svg>

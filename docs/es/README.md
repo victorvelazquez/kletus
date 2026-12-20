@@ -5,5 +5,5 @@ Estos tres documentos son el diseño de Kletus. Describen lo que se va a constru
 Se leen en este orden:
 
 1. [Diseño de referencia](reference-design.md): las reglas. Principios, niveles de riesgo, controles, veredicto y escalones de confianza.
-2. Cómo se construiría desde cero: la herramienta que aplica esas reglas al código.
+2. [Cómo se construiría desde cero](construction.md): la herramienta que aplica esas reglas al código.
 3. Diseño de la fábrica: la línea completa, de la idea al software en operación.
