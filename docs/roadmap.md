@@ -10,6 +10,10 @@ The task identifiers are stable: other documents, such as the
 the factory; `SA` tasks build the room, the layer that coordinates several
 repositories.
 
+The identifiers of checks (C01 to C25), stations (S1 to S6), trust steps (E0
+to E3) and metrics (M1 to M7) are defined in the
+[design documents](es/README.md), which are in Spanish.
+
 | Phase | What it leaves working | Contains |
 | --- | --- | --- |
 | A. Base and core | A protected public repository and the commands that check a change on the developer machine | Milestones 0 and 1 |
