@@ -25,7 +25,7 @@ interface Workflow {
   jobs: Record<string, Job>;
 }
 
-const WORKFLOW_URL = new URL("../.github/workflows/ci.yml", import.meta.url);
+const WORKFLOW_URL = new URL("../../.github/workflows/ci.yml", import.meta.url);
 
 function load(): Workflow {
   return parse(readFileSync(WORKFLOW_URL, "utf8")) as Workflow;

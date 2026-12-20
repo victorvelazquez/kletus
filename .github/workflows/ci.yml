@@ -1,6 +1,6 @@
 # Provisional CI. The gate replaces it later.
 #
-# Rules this file keeps, checked by tests/workflow.test.ts:
+# Rules this file keeps, checked by tests/guards/workflow.test.ts:
 # - every action is pinned to a full commit ID;
 # - the token is read-only;
 # - the `ci` job always runs and fails unless every other job succeeded.

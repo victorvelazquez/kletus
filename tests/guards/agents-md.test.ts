@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 
-const FILE_URL = new URL("../AGENTS.md", import.meta.url);
+const FILE_URL = new URL("../../AGENTS.md", import.meta.url);
 
 const NEVER_MERGE = "Never merge a pull request.";
+const GUARDS_FOLDER = "`tests/guards/`";
 const MAX_LINES = 80;
 
 function lineCount(text: string): number {
@@ -17,6 +18,9 @@ function problems(text: string): string[] {
   if (!text.includes(NEVER_MERGE)) {
     found.push(`the sentence "${NEVER_MERGE}" is missing`);
   }
+  if (!text.includes(GUARDS_FOLDER)) {
+    found.push(`the protected path ${GUARDS_FOLDER} is missing`);
+  }
   const count = lineCount(text);
   if (count > MAX_LINES) {
     found.push(
@@ -28,8 +32,16 @@ function problems(text: string): string[] {
 
 const text = readFileSync(FILE_URL, "utf8");
 
-function sample(lines: number, sentence = NEVER_MERGE): string {
-  return [sentence, ...Array.from({ length: lines - 1 }, () => "A line.")]
+function sample(
+  lines: number,
+  sentence = NEVER_MERGE,
+  folder = GUARDS_FOLDER,
+): string {
+  return [
+    sentence,
+    `Protected: ${folder}.`,
+    ...Array.from({ length: lines - 2 }, () => "A line."),
+  ]
     .map((line) => `${line}\n`)
     .join("");
 }
@@ -51,6 +63,15 @@ test.each(["never merge a pull request.", "Never merge a pull request", ""])(
   (sentence) => {
     expect(problems(sample(10, sentence))).toEqual([
       'the sentence "Never merge a pull request." is missing',
+    ]);
+  },
+);
+
+test.each(["tests/guards/", "`tests/`", ""])(
+  "the guards folder written as %j is reported",
+  (folder) => {
+    expect(problems(sample(10, NEVER_MERGE, folder))).toEqual([
+      "the protected path `tests/guards/` is missing",
     ]);
   },
 );
