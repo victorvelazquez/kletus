@@ -25,10 +25,13 @@ squash, so the title and the description become the commit on `main`.
 
 ## The private names check
 
-`npm run check` starts with a check that compares the text of the repository
-with a list of fingerprints, `private-names.sha256`. The list holds names
-that must not appear here, and it never shows them. If the check flags an
-innocent word, use a different word.
+The maintainer keeps a list of names that must not appear in this
+repository. The list is not part of the repository, and the CI does not
+run this check. Whoever holds a list runs it before pushing:
+
+    npm run check:names -- --list <file>
+
+Contributors without a list have nothing to do.
 
 ## License
 

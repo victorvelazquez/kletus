@@ -1,13 +1,18 @@
-import { readFileSync } from "node:fs";
-import { expect, test } from "vitest";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { parse } from "yaml";
 import {
+  check,
   describe,
   findAll,
   fingerprint,
   hashWords,
-  mergeLists,
+  main,
   parseList,
+  type Git,
   type Input,
+  type Read,
 } from "../scripts/check-private-names.ts";
 
 // Invented words. No test uses a word of the real list.
@@ -88,23 +93,7 @@ test("package-lock.json is compared by whole pieces only", () => {
   );
 });
 
-test("removing a fingerprint in a branch does not turn the check off", () => {
-  const base = `${fingerprint(WORD)}\n${fingerprint(OTHER)}\n`;
-  const branch = `${fingerprint("zantophel")}\n`;
-  const hashes = mergeLists(base, branch);
-
-  expect(report(file(`${WORD}\n${OTHER}\nzantophel`), hashes)).toBe(
-    "docs/notes.md:1\ndocs/notes.md:2\ndocs/notes.md:3",
-  );
-});
-
 test("the list only holds fingerprints", () => {
-  const list = readFileSync(
-    new URL("../private-names.sha256", import.meta.url),
-    "utf8",
-  );
-
-  expect(parseList(list).badLines).toEqual([]);
   expect(parseList("").badLines).toEqual([]);
   expect(parseList(`${fingerprint(WORD)}\n`).hashes).toEqual(LIST);
   expect(
@@ -123,10 +112,135 @@ test("--hash normalizes each word as the check does", () => {
   });
 });
 
-test("npm run check starts with the private names check", () => {
+// From here down: the check as a whole, with Git and the files replaced.
+
+const LIST_PATH = "/lists/names";
+const NOTES = join("/repo", "docs/notes.md");
+
+function fakeGit(failing?: string): Git {
+  return (_root, args) => {
+    const [command] = args;
+    const name =
+      command === "rev-parse" && args.includes("--verify")
+        ? "rev-parse --verify"
+        : command;
+    if (name === failing) return undefined;
+    if (command === "rev-parse") {
+      return args.includes("--show-toplevel") ? "/repo\n" : "abc1234\n";
+    }
+    if (command === "ls-files") return "docs/notes.md\0";
+    if (command === "log") return "";
+    return undefined;
+  };
+}
+
+function fakeRead(files: Record<string, string | Error>): Read {
+  return (path) => {
+    const content = files[path];
+    if (content instanceof Error) throw content;
+    return content;
+  };
+}
+
+function run(
+  files: Record<string, string | Error>,
+  failing?: string,
+  list: string | undefined = LIST_PATH,
+): number {
+  return check(list, { git: fakeGit(failing), read: fakeRead(files) });
+}
+
+const GOOD_LIST = `${fingerprint(WORD)}\n`;
+
+beforeEach(() => {
+  for (const name of [
+    "CI",
+    "KLETUS_BASE_REF",
+    "KLETUS_BRANCH",
+    "KLETUS_PR_TITLE",
+    "KLETUS_PR_BODY",
+  ]) {
+    vi.stubEnv(name, "");
+  }
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+test("the check passes a clean text and stops a private name", () => {
+  expect(run({ [LIST_PATH]: GOOD_LIST, [NOTES]: "nothing here" })).toBe(0);
+  expect(run({ [LIST_PATH]: GOOD_LIST, [NOTES]: `the ${WORD}` })).toBe(1);
+});
+
+test("a file that no longer exists counts as empty, and its path is checked", () => {
+  expect(run({ [LIST_PATH]: GOOD_LIST })).toBe(0);
+  expect(run({ [LIST_PATH]: `${fingerprint("notes")}\n` })).toBe(1);
+});
+
+test.each([
+  ["without a list", () => main([])],
+  ["with a list that does not exist", () => run({})],
+  ["with a list that holds no fingerprint", () => run({ [LIST_PATH]: "" })],
+  [
+    "when git ls-files fails",
+    () => run({ [LIST_PATH]: GOOD_LIST }, "ls-files"),
+  ],
+  ["when git log fails", () => run({ [LIST_PATH]: GOOD_LIST }, "log")],
+  [
+    "when the base commit cannot be resolved, outside the CI too",
+    () => run({ [LIST_PATH]: GOOD_LIST }, "rev-parse --verify"),
+  ],
+  [
+    "when a file exists and cannot be read",
+    () =>
+      run({
+        [LIST_PATH]: GOOD_LIST,
+        [NOTES]: Object.assign(new Error("denied"), { code: "EACCES" }),
+      }),
+  ],
+])("the check cannot run %s, and ends with code 2", (_case, attempt) => {
+  expect(attempt()).toBe(2);
+});
+
+test("a list with a line that is not a fingerprint fails the check", () => {
+  expect(run({ [LIST_PATH]: `${GOOD_LIST}${WORD}\n` })).toBe(1);
+});
+
+test("the repository holds no list", () => {
+  expect(existsSync(new URL("../private-names.sha256", import.meta.url))).toBe(
+    false,
+  );
+});
+
+test("npm run check does not run the private names check", () => {
   const manifest = JSON.parse(
     readFileSync(new URL("../package.json", import.meta.url), "utf8"),
   ) as { scripts: Record<string, string> };
 
-  expect(manifest.scripts.check).toMatch(/^npm run check:names && /);
+  expect(manifest.scripts.check).not.toMatch(/names/);
+  expect(manifest.scripts["check:names"]).toBe(
+    "node scripts/check-private-names.ts",
+  );
+});
+
+test("the CI has no private names step and does not run again on an edit", () => {
+  const workflow = parse(
+    readFileSync(
+      new URL("../.github/workflows/ci.yml", import.meta.url),
+      "utf8",
+    ),
+  ) as {
+    on: { pull_request: { types?: string[] } | null };
+    jobs: Record<string, { steps?: { run?: string }[] }>;
+  };
+  const commands = Object.values(workflow.jobs).flatMap((job) =>
+    (job.steps ?? []).map((step) => step.run ?? ""),
+  );
+
+  expect(commands.join("\n")).not.toMatch(/check-private-names|check:names/);
+  expect(workflow.on.pull_request?.types ?? []).not.toContain("edited");
 });

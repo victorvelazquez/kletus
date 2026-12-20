@@ -1,14 +1,18 @@
 // Checks that no private name appears in this repository.
 //
-// The names are never stored: private-names.sha256 holds one SHA-256
-// fingerprint per line. The check cuts every text into pieces, and compares
-// the fingerprint of each piece, and of each inner stretch of 4 to 24
-// characters, with the list. It never prints the text it found.
+// The list of names is not part of the repository: whoever holds one passes
+// it with --list. It has one SHA-256 fingerprint per line. A fingerprint of a
+// short word can be reversed, so a list is as private as the names it holds.
+// The check cuts every text into pieces, and compares the fingerprint of each
+// piece, and of each inner stretch of 4 to 24 characters, with the list. It
+// never prints the text it found.
 //
-//   node scripts/check-private-names.ts                 check the repository
-//   node scripts/check-private-names.ts --list <file>   use another list
+//   node scripts/check-private-names.ts --list <file>   check the repository
 //   node scripts/check-private-names.ts --hash          read words from the
 //       standard input and print their fingerprints
+//
+// Exit codes: 0 when nothing matches, 1 when a name is found or the list has
+// a line that is not a fingerprint, 2 when the check cannot run.
 //
 // Environment: KLETUS_BASE_REF is the commit to compare with. Without it the
 // check uses upstream/main, or origin/main. It never fetches. KLETUS_BRANCH,
@@ -19,8 +23,6 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
-
-export const LIST_FILE = "private-names.sha256";
 
 const MIN_LENGTH = 4;
 const MAX_LENGTH = 24;
@@ -77,11 +79,6 @@ export function parseList(text: string): List {
     else list.badLines.push(index + 1);
   });
   return list;
-}
-
-/** The list of the base and the list of the branch count together. */
-export function mergeLists(base: string, branch: string): Set<string> {
-  return new Set([...parseList(base).hashes, ...parseList(branch).hashes]);
 }
 
 export interface Hashed {
@@ -218,7 +215,15 @@ export function describe(finding: Finding): string {
 
 // From here down: reading Git, files and the environment.
 
-function git(root: string, args: string[]): string | undefined {
+export type Git = (root: string, args: string[]) => string | undefined;
+export type Read = (path: string) => string | undefined;
+
+export interface Tools {
+  git: Git;
+  read: Read;
+}
+
+function runGit(root: string, args: string[]): string | undefined {
   try {
     return execFileSync("git", args, {
       cwd: root,
@@ -231,11 +236,13 @@ function git(root: string, args: string[]): string | undefined {
   }
 }
 
-function read(path: string): string | undefined {
+/** A file that does not exist reads as undefined. Any other error throws. */
+function readFile(path: string): string | undefined {
   try {
     return readFileSync(path, "utf8");
-  } catch {
-    return undefined;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
   }
 }
 
@@ -244,7 +251,7 @@ function setting(name: string): string | undefined {
   return value === undefined || value === "" ? undefined : value;
 }
 
-function resolveBase(root: string): string | undefined {
+function resolveBase(root: string, git: Git): string | undefined {
   const fromEnv = setting("KLETUS_BASE_REF");
   const candidates =
     fromEnv === undefined ? ["upstream/main", "origin/main"] : [fromEnv];
@@ -262,21 +269,29 @@ function resolveBase(root: string): string | undefined {
   return undefined;
 }
 
-function check(otherList: string | undefined): number {
+const REAL: Tools = { git: runGit, read: readFile };
+
+function cannotRun(reason: string): number {
+  console.error(`private names: ${reason}`);
+  return 2;
+}
+
+/** The check fails closed: whatever it cannot read ends with code 2. */
+export function check(listPath: string, { git, read }: Tools = REAL): number {
   const root = git(process.cwd(), ["rev-parse", "--show-toplevel"])?.trim();
-  if (root === undefined) {
-    console.error("private names: this is not a Git repository");
-    return 2;
+  if (root === undefined || root === "") {
+    return cannotRun("this is not a Git repository");
   }
 
-  const listPath = otherList ?? join(root, LIST_FILE);
-  const listText = read(listPath);
-  if (listText === undefined && otherList !== undefined) {
-    console.error(`private names: cannot read ${listPath}`);
-    return 2;
+  let listText: string | undefined;
+  try {
+    listText = read(listPath);
+  } catch {
+    listText = undefined;
   }
-  // A missing list counts as empty: the list of the base still applies.
-  const list = parseList(listText ?? "");
+  if (listText === undefined) return cannotRun(`cannot read ${listPath}`);
+
+  const list = parseList(listText);
   if (list.badLines.length > 0) {
     console.error(
       `private names: ${listPath} has lines that are not a SHA-256 ` +
@@ -284,28 +299,16 @@ function check(otherList: string | undefined): number {
     );
     return 1;
   }
-
-  const base = resolveBase(root);
-  if (base === undefined) {
-    if (process.env.CI === "true") {
-      console.error("private names: the base commit cannot be resolved");
-      return 1;
-    }
-    console.warn(
-      "private names: no base commit found. Checking the content, the " +
-        "paths and the branch name with the list of this branch only.",
-    );
+  if (list.hashes.size === 0) {
+    return cannotRun(`${listPath} holds no fingerprint`);
   }
 
-  // A base without the list yet counts as an empty list.
-  const baseList =
-    base === undefined
-      ? undefined
-      : git(root, ["show", `${base}:${LIST_FILE}`]);
-  const hashes = mergeLists(baseList ?? "", listText ?? "");
-  if (hashes.size === 0) {
-    console.log("private names: the list is empty, nothing to compare");
-    return 0;
+  const base = resolveBase(root, git);
+  if (base === undefined) {
+    return cannotRun(
+      "the base commit cannot be resolved. Fetch upstream, or set " +
+        "KLETUS_BASE_REF",
+    );
   }
 
   const paths = git(root, [
@@ -315,17 +318,26 @@ function check(otherList: string | undefined): number {
     "--others",
     "--exclude-standard",
   ]);
-  const log =
-    base === undefined
-      ? undefined
-      : git(root, ["log", "--format=%h%x1f%B%x1e", `${base}..HEAD`]);
+  if (paths === undefined) return cannotRun("git ls-files failed");
+
+  const log = git(root, ["log", "--format=%h%x1f%B%x1e", `${base}..HEAD`]);
+  if (log === undefined) return cannotRun("git log failed");
+
+  const files: NonNullable<Input["files"]> = [];
+  for (const path of new Set(paths.split("\0"))) {
+    if (path === "") continue;
+    try {
+      files.push({ path, content: read(join(root, path)) });
+    } catch {
+      const shown = maskPath(path, createMatcher(list.hashes)) ?? path;
+      return cannotRun(`cannot read ${shown}`);
+    }
+  }
 
   const findings = findAll(
     {
-      files: [...new Set((paths ?? "").split("\0"))]
-        .filter((path) => path !== "")
-        .map((path) => ({ path, content: read(join(root, path)) })),
-      commits: (log ?? "")
+      files,
+      commits: log
         .split("\x1e")
         .map((entry) => entry.trim().split("\x1f"))
         .flatMap(([id, message]) =>
@@ -337,7 +349,7 @@ function check(otherList: string | undefined): number {
       title: setting("KLETUS_PR_TITLE"),
       description: setting("KLETUS_PR_BODY"),
     },
-    hashes,
+    list.hashes,
   );
 
   if (findings.length === 0) {
@@ -367,15 +379,14 @@ function hash(): number {
   return hashes.length > 0 ? 0 : 2;
 }
 
-function main(args: string[]): number {
+export function main(args: string[]): number {
   const [option, value] = args;
-  if (args.length === 0) return check(undefined);
   if (option === "--hash" && args.length === 1) return hash();
   if (option === "--list" && value !== undefined && args.length === 2) {
     return check(value);
   }
   console.error(
-    "usage: node scripts/check-private-names.ts [--list <file> | --hash]",
+    "usage: node scripts/check-private-names.ts (--list <file> | --hash)",
   );
   return 2;
 }

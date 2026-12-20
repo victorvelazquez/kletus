@@ -19,7 +19,6 @@ const PROTECTED_PATHS = [
   ".nvmrc",
   ".gitleaks.toml",
   "scripts/",
-  "private-names.sha256",
   "LICENSE",
   "SECURITY.md",
 ];
@@ -72,8 +71,8 @@ function sample(paths: string[], owner = "@someone"): string {
   ].join("\n");
 }
 
-test("there are seventeen protected paths", () => {
-  expect(PROTECTED_PATHS).toHaveLength(17);
+test("there are sixteen protected paths", () => {
+  expect(PROTECTED_PATHS).toHaveLength(16);
 });
 
 test("every protected path has an owner and exists", () => {
