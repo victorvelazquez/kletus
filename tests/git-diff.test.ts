@@ -2,8 +2,10 @@ import {
   chmodSync,
   existsSync,
   mkdtempSync,
+  renameSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -93,6 +95,9 @@ function renameWithOneLine(repo: FixtureRepo): string {
   repo.commit("Rename");
   return mergeBase;
 }
+
+const THREE_LINES = "1\n2\n3\n";
+const FOLDER_FILE = file("lib/a.txt", { status: "deleted", deleted: 3 });
 
 const SIX_LINES = file("six.txt", {
   added: [
@@ -201,6 +206,99 @@ test("a file that becomes a symbolic link keeps the lines of both sides", () => 
   ]);
 });
 
+test("a folder replaced by a file of the same name keeps its own lines", () => {
+  const repo = createRepo();
+  const mergeBase = prepare(repo, { "lib/a.txt": THREE_LINES });
+  rmSync(join(repo.dir, "lib"), { recursive: true });
+  repo.writeFile("lib", "one\n");
+  repo.commit("Replace the folder");
+
+  expect(readChange(repo.dir, mergeBase)).toEqual({
+    files: [
+      file("lib", { status: "added", added: [{ line: 1, text: "one" }] }),
+      FOLDER_FILE,
+    ],
+  });
+});
+
+test("a file replaced by a folder of the same name keeps its own lines", () => {
+  const repo = createRepo();
+  const mergeBase = prepare(repo, { lib: "one\n" });
+  rmSync(join(repo.dir, "lib"));
+  repo.writeFile("lib/a.txt", THREE_LINES);
+  repo.commit("Replace the file");
+
+  expect(readChange(repo.dir, mergeBase)).toEqual({
+    files: [
+      file("lib", { status: "deleted", deleted: 1 }),
+      file("lib/a.txt", {
+        status: "added",
+        added: [
+          { line: 1, text: "1" },
+          { line: 2, text: "2" },
+          { line: 3, text: "3" },
+        ],
+      }),
+    ],
+  });
+});
+
+test("a file renamed to the name of a folder that goes away", () => {
+  const repo = createRepo();
+  const mergeBase = prepare(repo, { "lib/a.txt": THREE_LINES });
+  rmSync(join(repo.dir, "lib"), { recursive: true });
+  renameSync(join(repo.dir, "add.ts"), join(repo.dir, "lib"));
+  repo.writeFile("lib", ADD_CHANGED);
+  repo.commit("Rename onto the folder");
+
+  expect(readChange(repo.dir, mergeBase)).toEqual({
+    files: [{ ...RENAMED, path: "lib" }, FOLDER_FILE],
+  });
+});
+
+test("a file renamed into a new folder that takes its name", () => {
+  const repo = createRepo();
+  const mergeBase = repo.git("rev-parse", "HEAD");
+  rmSync(join(repo.dir, "add.ts"));
+  repo.writeFile("add.ts/inner.ts", ADD_CHANGED);
+  repo.writeFile("add.ts/more.txt", "one\n");
+  repo.commit("Rename into a folder");
+
+  expect(readChange(repo.dir, mergeBase)).toEqual({
+    files: [
+      { ...RENAMED, path: "add.ts/inner.ts" },
+      file("add.ts/more.txt", {
+        status: "added",
+        added: [{ line: 1, text: "one" }],
+      }),
+    ],
+  });
+});
+
+test("the files come out sorted by path, whatever order Git is told to use", () => {
+  const repo = createRepo();
+  const mergeBase = prepare(repo, { "a.txt": "a\n", "b.txt": "b\n" });
+  const orderFile = join(repo.dir, ".git", "order");
+  writeFileSync(orderFile, "b.txt\na.txt\n");
+  repo.git("config", "diff.orderFile", orderFile);
+  repo.writeFile("a.txt", "a2\n");
+  repo.writeFile("b.txt", "b2\nb3\n");
+  repo.commit("Change both");
+
+  expect(readChange(repo.dir, mergeBase)).toEqual({
+    files: [
+      file("a.txt", { added: [{ line: 1, text: "a2" }], deleted: 1 }),
+      file("b.txt", {
+        added: [
+          { line: 1, text: "b2" },
+          { line: 2, text: "b3" },
+        ],
+        deleted: 1,
+      }),
+    ],
+  });
+});
+
 test("readChange counts what is staged and what is not staged", () => {
   const repo = createRepo();
   const mergeBase = prepare(repo, { "notes.txt": "one\n" });
@@ -285,6 +383,15 @@ test("a merge base that looks like an option is not read as one", () => {
   expect(reading).toThrow(GitError);
   expect(reading).toThrow("git diff failed with code 128");
   expect(existsSync(target)).toBe(false);
+});
+
+test("a merge base that is the name of a file is not read as a path", () => {
+  const repo = createRepo();
+  repo.writeFile("add.ts", ADD_CHANGED);
+  const reading = (): unknown => readChange(repo.dir, "add.ts");
+
+  expect(reading).toThrow(GitError);
+  expect(reading).toThrow("git diff failed with code 128");
 });
 
 test("readChange throws outside a repository", () => {

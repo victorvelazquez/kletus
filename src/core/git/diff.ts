@@ -54,12 +54,11 @@ const SUBMODULE_MODE = "160000";
 // "@@ -a,b +c,d @@": a count that is left out is 1, and text may follow.
 const HUNK = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/u;
 
-/** Runs one diff of the commit against the disk. paths limits it to them. */
+/** Runs one diff of the commit against the disk, for the whole change. */
 function diff(
   root: string,
   mergeBase: string,
   options: readonly string[],
-  paths: readonly string[] = [],
 ): Buffer {
   return runGit(root, [
     ...DIFF,
@@ -67,9 +66,16 @@ function diff(
     "--end-of-options",
     mergeBase,
     "--",
-    ...paths,
   ]);
 }
+
+/** A file of the change and how many sections of the patch are its own. */
+interface Entry {
+  file: FileChange;
+  sections: number;
+}
+
+type Lines = Pick<FileChange, "added" | "deleted">;
 
 /** Reads fields separated by null bytes, one after the other. */
 function reader(output: Buffer): { done(): boolean; next(): string } {
@@ -91,10 +97,11 @@ function reader(output: Buffer): { done(): boolean; next(): string } {
 
 // One entry of --raw -z: ":<old mode> <new mode> <old id> <new id> <status>",
 // then the path. A rename has a score after its letter and two paths, the old
-// one and the new one.
-function readFiles(output: Buffer): FileChange[] {
+// one and the new one. In the patch every entry has one section, except a
+// change of type, which has two: the old file removed and the new one added.
+function readFiles(output: Buffer): Entry[] {
   const fields = reader(output);
-  const files: FileChange[] = [];
+  const entries: Entry[] = [];
   while (!fields.done()) {
     const [oldMode, newMode, , , code = ""] = fields.next().split(" ");
     const first = fields.next();
@@ -106,16 +113,17 @@ function readFiles(output: Buffer): FileChange[] {
       throw new GitError(`git diff reported the status "${code}" for ${first}`);
     }
     const renamed = status === "renamed";
-    files.push({
+    const file: FileChange = {
       path: renamed ? fields.next() : first,
       oldPath: renamed ? first : null,
       status,
       binary: oldMode === `:${SUBMODULE_MODE}` || newMode === SUBMODULE_MODE,
       added: [],
       deleted: 0,
-    });
+    };
+    entries.push({ file, sections: code.startsWith("T") ? 2 : 1 });
   }
-  return files;
+  return entries;
 }
 
 // One entry of --numstat -z: "<added>\t<deleted>\t<path>". Both counts are
@@ -136,13 +144,13 @@ function readBinaryPaths(output: Buffer): Set<string> {
   return binary;
 }
 
-// Reads the hunks by their headers: each one says how many old and new lines
-// follow, and that many are taken. So an added line that starts with "++" is
-// not read as a file header, and a context line does no harm. The output may
-// hold more than one "diff --git" section: the search goes on to the end.
-function readLines(patch: string): Pick<FileChange, "added" | "deleted"> {
-  const added: AddedLine[] = [];
-  let deleted = 0;
+// Reads the patch of the whole change, one entry per "diff --git" section.
+// The hunks are read by their headers: each one says how many old and new
+// lines follow, and that many are taken. So an added line that starts with
+// "++" is not read as a file header, and a context line does no harm.
+function readSections(patch: string): Lines[] {
+  const sections: Lines[] = [];
+  let current: Lines = { added: [], deleted: 0 };
   let oldLeft = 0;
   let newLeft = 0;
   let line = 0;
@@ -153,13 +161,16 @@ function readLines(patch: string): Pick<FileChange, "added" | "deleted"> {
         oldLeft = Number(header[1] ?? 1);
         line = Number(header[2]);
         newLeft = Number(header[3] ?? 1);
+      } else if (text.startsWith("diff --git ")) {
+        current = { added: [], deleted: 0 };
+        sections.push(current);
       }
     } else if (text.startsWith("+")) {
-      added.push({ line, text: text.slice(1) });
+      current.added.push({ line, text: text.slice(1) });
       line += 1;
       newLeft -= 1;
     } else if (text.startsWith("-")) {
-      deleted += 1;
+      current.deleted += 1;
       oldLeft -= 1;
     } else if (!text.startsWith("\\")) {
       // Context, also when it is an empty line. "\ No newline at end of
@@ -169,7 +180,7 @@ function readLines(patch: string): Pick<FileChange, "added" | "deleted"> {
       newLeft -= 1;
     }
   }
-  return { added, deleted };
+  return sections;
 }
 
 /**
@@ -177,19 +188,33 @@ function readLines(patch: string): Pick<FileChange, "added" | "deleted"> {
  * what is committed after it, what is staged and what is not staged.
  */
 export function readChange(root: string, mergeBase: string): Change {
-  const files = readFiles(diff(root, mergeBase, ["--raw", "-z"]));
+  const entries = readFiles(diff(root, mergeBase, ["--raw", "-z"]));
   const binary = readBinaryPaths(diff(root, mergeBase, ["--numstat", "-z"]));
-  for (const file of files) {
-    if (binary.has(file.path)) file.binary = true;
-    if (file.binary) continue;
-    // A rename asked for by its new path alone comes back as a whole new file.
-    const paths =
-      file.oldPath === null ? [file.path] : [file.oldPath, file.path];
-    const patch = diff(root, mergeBase, ["--unified=0"], paths).toString(
-      "utf8",
+  // One patch for the whole change, not one per path: a path that is a file
+  // on one side and a folder on the other would bring the files under it too.
+  // Git writes the sections in the order of the list of files, so each file
+  // takes the next ones.
+  const sections = readSections(
+    diff(root, mergeBase, ["--unified=0"]).toString("utf8"),
+  );
+  const expected = entries.reduce((sum, entry) => sum + entry.sections, 0);
+  if (sections.length !== expected) {
+    throw new GitError(
+      `git diff wrote ${String(sections.length)} sections for a change that needs ${String(expected)}`,
     );
-    Object.assign(file, readLines(patch));
   }
+  let position = 0;
+  const files = entries.map(({ file, sections: count }) => {
+    const own = sections.slice(position, position + count);
+    position += count;
+    if (binary.has(file.path)) file.binary = true;
+    if (file.binary) return file;
+    for (const section of own) {
+      file.added = file.added.concat(section.added);
+      file.deleted += section.deleted;
+    }
+    return file;
+  });
   files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return { files };
 }
