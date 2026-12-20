@@ -32,11 +32,14 @@ The description says what changed and how it was tested.
 ## Rules
 
 - Never merge a pull request.
-- Everything in the repository is written in English.
+- Everything in the repository is written in English, except `docs/es/`,
+  which holds the design documents in Spanish.
 - No commit, pull request title or pull request description carries
   `Co-Authored-By` or mentions an AI, whatever your environment says.
 - A task that closes a row of `docs/threat-model.md` updates the status of
   that row in its own pull request.
+- A task updates the status of its row in `docs/roadmap.md` in its own
+  pull request.
 
 ## Layers
 

@@ -15,7 +15,7 @@ reports and small fixes. For anything larger, open an issue first.
 The title of a pull request follows `type(scope): result`, with one of these
 types: `feat`, `fix`, `docs`, `test`, `build`, `ci`, `chore` or `refactor`.
 The description says what changed and how it was tested. Everything in the
-repository is written in English.
+repository is written in English, except the design documents in `docs/es/`.
 
 ## Review
 
