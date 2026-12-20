@@ -1,0 +1,4 @@
+{
+  "test": ["node", "--test", "add.test.ts"],
+  "check": ["{tsc}", "--noEmit"]
+}
