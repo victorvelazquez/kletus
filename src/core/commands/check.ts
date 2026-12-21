@@ -8,7 +8,9 @@ import { join } from "node:path";
 import { CHECKS, runChecks } from "../checks/index.js";
 import type { Check } from "../checks/index.js";
 import { CONFIG_FILE, parseConfig } from "../config/index.js";
-import type { Config } from "../config/index.js";
+import type { Config, KnownNames } from "../config/index.js";
+import { applyExtensions, NO_EXTENSIONS } from "../extensions/index.js";
+import type { Extensions, ReadFile } from "../extensions/index.js";
 import {
   findRoot,
   GitError,
@@ -30,10 +32,19 @@ class ConfigError extends Error {
   }
 }
 
-/** The text of the configuration file on disk, or null when there is none. */
-function readWorktreeFile(root: string): string | null {
+/** What a command needs to know to judge a change. */
+export interface JudgeOptions {
+  cwd: string;
+  /** A null base is the branch the configuration on disk declares. */
+  base: string | null;
+  /** The adapters and the profiles that exist. By default, none. */
+  extensions?: Extensions;
+}
+
+/** The text of a file on disk, or null when there is none. */
+function readWorktreeFile(root: string, path: string): string | null {
   try {
-    return readFileSync(join(root, CONFIG_FILE), "utf8");
+    return readFileSync(join(root, path), "utf8");
   } catch (error) {
     // Only a missing file is "none": anything else, such as a folder with
     // that name, is not something to fall back from.
@@ -45,8 +56,8 @@ function readWorktreeFile(root: string): string | null {
 }
 
 /** The configuration in a text. where says which file it is, for the messages. */
-function parse(text: string, where: string): Config {
-  const result = parseConfig(text);
+function parse(text: string, where: string, known: KnownNames): Config {
+  const result = parseConfig(text, known);
   if (result.ok) return result.config;
   throw new ConfigError(
     result.problems.map((problem) =>
@@ -58,27 +69,32 @@ function parse(text: string, where: string): Config {
 }
 
 /**
- * Judges the change in the repository that contains cwd with these checks. A
- * null base is the branch the configuration on disk declares. Never throws
- * and never rejects: whatever stops it comes back as an incomplete report.
+ * Judges the change in the repository that contains cwd with these checks.
+ * Never throws and never rejects: whatever stops it comes back as an
+ * incomplete report.
  */
 export async function judge(
-  options: { cwd: string; base: string | null },
+  options: JudgeOptions,
   checks: readonly Check[],
 ): Promise<Report> {
+  const extensions = options.extensions ?? NO_EXTENSIONS;
+  const known: KnownNames = {
+    adapters: extensions.adapters.map((adapter) => adapter.name),
+    profiles: extensions.profiles.map((profile) => profile.name),
+  };
   let base: Base | undefined;
   try {
     const root = findRoot(options.cwd);
 
     let worktree: Config | null = null;
     if (options.base === null) {
-      const text = readWorktreeFile(root);
+      const text = readWorktreeFile(root, CONFIG_FILE);
       if (text === null) {
         throw new ConfigError([
           `${CONFIG_FILE}: not found in the working tree`,
         ]);
       }
-      worktree = parse(text, CONFIG_FILE);
+      worktree = parse(text, CONFIG_FILE, known);
       const { staging, production } = worktree.branches;
       base = resolveBase(root, { branch: staging ?? production });
     } else {
@@ -87,25 +103,34 @@ export async function judge(
 
     // The change is judged with the configuration of the base, not with its
     // own: a change cannot raise its own limit.
-    let config: Config;
+    let declared: Config;
     let source: "base" | "worktree";
-    const atBase = readFileAt(root, base.commit, CONFIG_FILE);
+    const { commit } = base;
+    const atBase = readFileAt(root, commit, CONFIG_FILE);
     if (atBase !== null) {
-      config = parse(atBase, `${CONFIG_FILE} at ${base.ref}`);
+      declared = parse(atBase, `${CONFIG_FILE} at ${base.ref}`, known);
       source = "base";
     } else if (worktree !== null) {
-      config = worktree;
+      declared = worktree;
       source = "worktree";
     } else {
-      const text = readWorktreeFile(root);
+      const text = readWorktreeFile(root, CONFIG_FILE);
       if (text === null) {
         throw new ConfigError([
           `${CONFIG_FILE}: not found in the base branch or in the working tree`,
         ]);
       }
-      config = parse(text, CONFIG_FILE);
+      declared = parse(text, CONFIG_FILE, known);
       source = "worktree";
     }
+
+    // An adapter reads the repository where the configuration comes from, so
+    // a change cannot choose what its adapter sees.
+    const read: ReadFile =
+      source === "base"
+        ? (path) => readFileAt(root, commit, path)
+        : (path) => readWorktreeFile(root, path);
+    const config = applyExtensions(declared, extensions, read);
 
     // The root, never cwd: Git writes the paths of untracked files relative
     // to the folder it is given.
@@ -133,9 +158,6 @@ export async function judge(
 }
 
 /** Runs the check command: judges the change with the real checks. */
-export function runCheck(options: {
-  cwd: string;
-  base: string | null;
-}): Promise<Report> {
+export function runCheck(options: JudgeOptions): Promise<Report> {
   return judge(options, CHECKS);
 }

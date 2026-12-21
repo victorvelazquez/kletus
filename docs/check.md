@@ -57,7 +57,9 @@ that names the key.
 command is a list, such as `["npm", "run", "lint"]`, and runs without a
 shell. No check uses the commands yet.
 
-`generic` is the only adapter and there are no profiles yet.
+`adapter` and `profiles` are explained in
+[Adapters and profiles](adapters.md). They add to the lists of `paths` and
+of `risk`, and an adapter gives default commands.
 
 The smallest valid file:
 

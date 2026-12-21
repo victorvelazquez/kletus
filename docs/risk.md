@@ -56,8 +56,8 @@ The counted lines are the ones C09 counts. A change that only touches
 documentation stays at level 0 whatever its size, unless one of its files
 raises a signal.
 
-The lists of `paths` and of `risk` are read from the `kletus.json` of the
-base branch, like the rest of the configuration.
+The lists of `paths` and of `risk` come from the `kletus.json` of the base
+branch, completed by its [adapter and profiles](adapters.md).
 
 ## The result
 
