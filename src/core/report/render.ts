@@ -23,6 +23,12 @@ export function renderText(report: Report): string {
     const commit = report.base.commit.slice(0, 7);
     lines.push(`Base: ${report.base.ref} (${commit})${source}`);
   }
+  if (report.risk !== null) {
+    const signals = report.risk.signals.map((signal) => signal.name);
+    lines.push(
+      `Risk: level ${String(report.risk.level)} (${signals.join(", ")})`,
+    );
+  }
   for (const check of report.checks) {
     const warning = check.effect === "warn" ? " (warning)" : "";
     const message = check.message === null ? "" : ` - ${check.message}`;

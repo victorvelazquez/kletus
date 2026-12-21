@@ -14,7 +14,10 @@ export const EXAMPLE_REPORT: Report = {
     mergeBase: EXAMPLE_COMMIT,
   },
   config: "base",
-  risk: null,
+  risk: {
+    level: 2,
+    signals: [{ name: "change-too-large", level: 2, files: [] }],
+  },
   checks: [
     {
       id: "C09",

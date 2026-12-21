@@ -13,12 +13,26 @@ import {
   renderJson,
   renderText,
 } from "../src/core/report/index.js";
+import type { Risk } from "../src/core/risk/index.js";
 import { EXAMPLE_COMMIT, EXAMPLE_REPORT } from "./helpers/report-example.ts";
 
 const BASE = {
   ref: "upstream/main",
   commit: EXAMPLE_COMMIT,
   mergeBase: EXAMPLE_COMMIT,
+};
+
+const CODE: Risk = {
+  level: 1,
+  signals: [{ name: "code", level: 1, files: [] }],
+};
+
+const TWO_SIGNALS: Risk = {
+  level: 2,
+  signals: [
+    { name: "change-too-large", level: 2, files: [] },
+    { name: "unknown-file-type", level: 2, files: ["a.bin", "b.bin"] },
+  ],
 };
 
 const EXAMPLE_JSON = `{
@@ -32,7 +46,16 @@ const EXAMPLE_JSON = `{
     "mergeBase": "3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1"
   },
   "config": "base",
-  "risk": null,
+  "risk": {
+    "level": 2,
+    "signals": [
+      {
+        "name": "change-too-large",
+        "level": 2,
+        "files": []
+      }
+    ]
+  },
   "checks": [
     {
       "id": "C09",
@@ -90,7 +113,7 @@ function run(
 }
 
 function report(runs: readonly CheckRun[]) {
-  return buildReport({ base: BASE, config: "base", runs });
+  return buildReport({ base: BASE, config: "base", risk: CODE, runs });
 }
 
 // The runs that build the example report, as the runner returns them.
@@ -154,6 +177,7 @@ test("the report carries every check and the findings in their order", () => {
   const built = buildReport({
     base: BASE,
     config: "worktree",
+    risk: TWO_SIGNALS,
     runs: [
       run("C01", "warn", "fail", null, [first]),
       run("C02", "block", "not-covered", "no tool"),
@@ -168,7 +192,7 @@ test("the report carries every check and the findings in their order", () => {
     error: null,
     base: BASE,
     config: "worktree",
-    risk: null,
+    risk: TWO_SIGNALS,
     checks: [
       {
         id: "C01",
@@ -223,7 +247,17 @@ test("the JSON output of a built report has the keys in the order of the type", 
     commit: EXAMPLE_COMMIT,
     ref: "upstream/main",
   };
-  const built = buildReport({ base, config: "base", runs: EXAMPLE_RUNS });
+  // And so does the risk, down to each signal.
+  const risk: Risk = {
+    signals: [{ files: [], level: 2, name: "change-too-large" }],
+    level: 2,
+  };
+  const built = buildReport({
+    base,
+    config: "base",
+    risk,
+    runs: EXAMPLE_RUNS,
+  });
 
   expect(renderJson(built)).toBe(EXAMPLE_JSON);
   expect(renderJson(failureReport("git", ["boom"], base))).toContain(
@@ -264,6 +298,7 @@ test("the text output of the example report", () => {
     [
       "kletus check: blocked",
       "Base: upstream/main (3f2a9c1), configuration from the base branch",
+      "Risk: level 2 (change-too-large)",
       "C09 change-size: fail",
       "",
       "C09 change-too-large",
@@ -311,6 +346,7 @@ test("the text output lists the checks that were not covered, with their reason"
     [
       "kletus check: incomplete",
       "Base: upstream/main (3f2a9c1), configuration from the base branch",
+      "Risk: level 1 (code)",
       "C05 name-C05: pass",
       "C06 name-C06: not-covered - no test command is declared",
       "C07 name-C07: not-covered (warning) - no test files are declared",
@@ -324,6 +360,7 @@ test("the text output shows errors, warnings and where each finding is", () => {
   const built = buildReport({
     base: BASE,
     config: "worktree",
+    risk: TWO_SIGNALS,
     runs: [
       run("C04", "warn", "fail", null, [
         finding("C04", "warn", "no-console", "src/a.ts", 12),
@@ -338,6 +375,7 @@ test("the text output shows errors, warnings and where each finding is", () => {
     [
       "kletus check: incomplete",
       "Base: upstream/main (3f2a9c1), configuration from the working tree",
+      "Risk: level 2 (change-too-large, unknown-file-type)",
       "C04 name-C04: fail (warning)",
       "C05 name-C05: error - timed out after 60000 ms",
       "",

@@ -6,8 +6,8 @@ prints what it found. It does not fetch anything from the network, and it
 does not change your files, your commits or what you have staged.
 
 This is a first version. It runs one check, C09, the size of the change. The
-other fast checks and the risk level arrive with the rest of milestone 1 of
-the [roadmap](roadmap.md).
+other fast checks arrive with the rest of milestone 1 of the
+[roadmap](roadmap.md).
 
 ## Usage
 
@@ -53,8 +53,7 @@ that names the key.
 
 `branches.staging` cannot name the same branch as `branches.production`. A
 command is a list, such as `["npm", "run", "lint"]`, and runs without a
-shell. No check uses the commands yet. Nothing reads the last four lists
-of paths or the two lists of risk yet: they are for the risk level.
+shell. No check uses the commands yet.
 
 The smallest valid file:
 
@@ -106,6 +105,16 @@ and the report says so.
 base branch comes from the `kletus.json` on disk, or from `--base`, so
 whoever runs it chooses what the change is compared with.
 
+## The risk level
+
+`check` gives the change a risk level, from 0 to 3, and runs the checks of
+that level. The level comes from the files of the change. Documentation
+alone is level 0 and code is level 1. The paths the repository declares in
+`risk.level2` and `risk.level3` raise it, and so do a changed dependency,
+a changed test, a migration, the files that configure the checks, a file
+that no list of `paths` names and a change over the size limit. The report
+shows the level and the signals that decided it.
+
 ## C09, the size of the change
 
 C09 blocks a change that adds and removes more lines than
@@ -114,8 +123,9 @@ C09 blocks a change that adds and removes more lines than
 whose name ends in `.md`. Any other file matched by `paths.tasks` does
 count.
 
-Until the risk level exists, C09 runs on every change, including one that
-only touches documentation.
+C09 runs at levels 1 to 3. A change that only touches documentation is
+level 0, unless one of its files raises a signal, and C09 does not run on a
+level 0 change.
 
 ## The report
 
@@ -133,7 +143,16 @@ With `--json`, the report goes to standard output in this form:
     "mergeBase": "3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1"
   },
   "config": "base",
-  "risk": null,
+  "risk": {
+    "level": 2,
+    "signals": [
+      {
+        "name": "change-too-large",
+        "level": 2,
+        "files": []
+      }
+    ]
+  },
   "checks": [
     {
       "id": "C09",
