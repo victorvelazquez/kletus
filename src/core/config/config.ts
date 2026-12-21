@@ -2,6 +2,9 @@ import { isValidPattern } from "../glob.js";
 
 export const CONFIG_FILE = "kletus.json";
 
+/** The adapter that adds nothing. It always exists. */
+export const GENERIC_ADAPTER = "generic";
+
 export type CommandName = "format" | "lint" | "typecheck" | "test" | "build";
 export type PathGroup =
   | "tests"
@@ -20,6 +23,15 @@ export interface Config {
   paths: Record<PathGroup, string[]>;
   limits: { changedLines: number };
   risk: { level2: string[]; level3: string[] };
+  adapter: string;
+  /** Folder of the repository to the names of its profiles. */
+  profiles: Record<string, string[]>;
+}
+
+/** The adapters and the profiles that exist, by name. */
+export interface KnownNames {
+  adapters: readonly string[];
+  profiles: readonly string[];
 }
 
 export interface ConfigProblem {
@@ -137,10 +149,65 @@ const SCHEMA: Record<string, Record<string, KeySpec>> = {
   risk: { level2: PATTERNS, level3: PATTERNS },
 };
 
-/** Every key of the schema, dotted. */
-export const CONFIG_KEYS: readonly string[] = Object.entries(SCHEMA).flatMap(
-  ([section, keys]) => Object.keys(keys).map((key) => `${section}.${key}`),
-);
+/** A folder is "." for the root, or a path without symbols. */
+function isFolder(value: string): boolean {
+  return value === "." || (isValidPattern(value) && !/[*?]/.test(value));
+}
+
+function adapterProblems(value: unknown, known?: KnownNames): string[] {
+  if (typeof value !== "string" || value === "") {
+    return ["must be a non-empty string"];
+  }
+  return known === undefined ||
+    value === GENERIC_ADAPTER ||
+    known.adapters.includes(value)
+    ? []
+    : [`is not a known adapter: ${value}`];
+}
+
+function profilesProblems(value: unknown, known?: KnownNames): string[] {
+  if (!isObject(value)) {
+    return ["must be an object"];
+  }
+  const shape = "must map each folder to a list of profile names";
+  // Object.keys, so that "__proto__" is one more folder.
+  return Object.keys(value).flatMap((folder) => {
+    if (!isFolder(folder)) {
+      return [`has an invalid folder: ${folder}`];
+    }
+    const names = asList(value[folder]);
+    if (names === null) {
+      return [shape];
+    }
+    return names.flatMap((name) => {
+      if (typeof name !== "string" || name === "") {
+        return [shape];
+      }
+      return known === undefined || known.profiles.includes(name)
+        ? []
+        : [`has an unknown profile: ${name}`];
+    });
+  });
+}
+
+interface RootKeySpec {
+  fallback: () => unknown;
+  problems: (value: unknown, known?: KnownNames) => string[];
+}
+
+// The keys of the root that are not a section.
+const ROOT_KEYS: Record<string, RootKeySpec> = {
+  adapter: { fallback: () => GENERIC_ADAPTER, problems: adapterProblems },
+  profiles: { fallback: () => ({}), problems: profilesProblems },
+};
+
+/** Every key of the schema, dotted, and then the keys of the root. */
+export const CONFIG_KEYS: readonly string[] = [
+  ...Object.entries(SCHEMA).flatMap(([section, keys]) =>
+    Object.keys(keys).map((key) => `${section}.${key}`),
+  ),
+  ...Object.keys(ROOT_KEYS),
+];
 
 function failure(problems: ConfigProblem[]): ConfigResult {
   // Stable, and by UTF-16 code units, as Array.prototype.sort does by default.
@@ -150,9 +217,10 @@ function failure(problems: ConfigProblem[]): ConfigResult {
 
 /**
  * Validates the text of a configuration file. Never throws: every problem
- * comes back in the list, with the key that causes it.
+ * comes back in the list, with the key that causes it. With `known`, the
+ * name of an adapter or of a profile that does not exist is a problem.
  */
-export function parseConfig(text: string): ConfigResult {
+export function parseConfig(text: string, known?: KnownNames): ConfigResult {
   let root: unknown;
   try {
     root = JSON.parse(text.startsWith("\uFEFF") ? text.slice(1) : text);
@@ -168,7 +236,7 @@ export function parseConfig(text: string): ConfigResult {
 
   // Object.keys, so that "__proto__" in the file is one more unknown key.
   for (const key of Object.keys(root)) {
-    if (!Object.hasOwn(SCHEMA, key)) {
+    if (!Object.hasOwn(SCHEMA, key) && !Object.hasOwn(ROOT_KEYS, key)) {
       problems.push({ key, message: "unknown key" });
     }
   }
@@ -207,6 +275,18 @@ export function parseConfig(text: string): ConfigResult {
     config[name] = values;
   }
 
+  const rootValues: Record<string, unknown> = {};
+  for (const [key, spec] of Object.entries(ROOT_KEYS)) {
+    if (!Object.hasOwn(root, key)) {
+      rootValues[key] = spec.fallback();
+      continue;
+    }
+    for (const message of spec.problems(root[key], known)) {
+      problems.push({ key, message });
+    }
+    rootValues[key] = root[key];
+  }
+
   const branches = config.branches;
   if (
     branches !== undefined &&
@@ -223,6 +303,9 @@ export function parseConfig(text: string): ConfigResult {
   if (problems.length > 0) {
     return failure(problems);
   }
-  // Every section was checked key by key against the schema above.
-  return { ok: true, config: config as unknown as Config };
+  // Every key was checked against the schema and the root keys above.
+  return {
+    ok: true,
+    config: { ...config, ...rootValues } as unknown as Config,
+  };
 }

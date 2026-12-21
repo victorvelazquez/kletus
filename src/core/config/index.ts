@@ -1,8 +1,14 @@
-export { CONFIG_FILE, CONFIG_KEYS, parseConfig } from "./config.js";
+export {
+  CONFIG_FILE,
+  CONFIG_KEYS,
+  GENERIC_ADAPTER,
+  parseConfig,
+} from "./config.js";
 export type {
   CommandName,
   Config,
   ConfigProblem,
   ConfigResult,
+  KnownNames,
   PathGroup,
 } from "./config.js";

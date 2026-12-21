@@ -1,12 +1,12 @@
 import { expect, test } from "vitest";
 import { CONFIG_KEYS, parseConfig } from "../src/core/config/index.js";
-import type { ConfigProblem } from "../src/core/config/index.js";
+import type { ConfigProblem, KnownNames } from "../src/core/config/index.js";
 
 const MINIMAL = '{ "branches": { "production": "main" } }';
 
-function problemsOf(value: unknown): ConfigProblem[] {
+function problemsOf(value: unknown, known?: KnownNames): ConfigProblem[] {
   const text = typeof value === "string" ? value : JSON.stringify(value);
-  const result = parseConfig(text);
+  const result = parseConfig(text, known);
   if (result.ok) {
     throw new Error("the configuration is valid");
   }
@@ -146,6 +146,8 @@ test("the list of keys is the one of the schema", () => {
     "limits.changedLines",
     "risk.level2",
     "risk.level3",
+    "adapter",
+    "profiles",
   ]);
 });
 
@@ -205,6 +207,8 @@ const MINIMAL_CONFIG = {
   },
   limits: { changedLines: 600 },
   risk: { level2: [], level3: [] },
+  adapter: "generic",
+  profiles: {},
 };
 
 test("the smallest file comes out with its default values", () => {
@@ -294,6 +298,141 @@ test("the complete example is valid", () => {
       },
       limits: { changedLines: 600 },
       risk: { level2: [], level3: [] },
+      adapter: "generic",
+      profiles: {},
     },
   });
+});
+
+const ADAPTER = "must be a non-empty string";
+const PROFILES = "must map each folder to a list of profile names";
+const KNOWN: KnownNames = { adapters: ["typescript"], profiles: ["prisma"] };
+
+test.each([1, "", null])("the adapter %j is not a name", (adapter) => {
+  expect(problemsOf(withSection("adapter", adapter))).toEqual([
+    { key: "adapter", message: ADAPTER },
+  ]);
+});
+
+test.each([[["prisma"]], [null], ["prisma"]])(
+  "profiles as %j is not an object",
+  (profiles) => {
+    expect(problemsOf(withSection("profiles", profiles))).toEqual([
+      { key: "profiles", message: OBJECT },
+    ]);
+  },
+);
+
+test.each(["prisma", null, { prisma: true }, [1], [""]])(
+  "the profiles of a folder as %j are not a list of names",
+  (names) => {
+    expect(problemsOf(withSection("profiles", { ".": names }))).toEqual([
+      { key: "profiles", message: PROFILES },
+    ]);
+  },
+);
+
+test.each(["", "/apps", "apps/", "apps/*", "a/../b", "a?"])(
+  "the folder %j is named, and its value is not looked at",
+  (folder) => {
+    expect(problemsOf(withSection("profiles", { [folder]: 1 }))).toEqual([
+      { key: "profiles", message: `has an invalid folder: ${folder}` },
+    ]);
+  },
+);
+
+test("each bad folder, item and name of profiles is a problem", () => {
+  const profiles = {
+    "apps/": ["rails"],
+    ".": ["", "rails", "prisma", "nope", 2],
+    "apps/api": "prisma",
+  };
+
+  expect(problemsOf(withSection("profiles", profiles), KNOWN)).toEqual([
+    { key: "profiles", message: "has an invalid folder: apps/" },
+    { key: "profiles", message: PROFILES },
+    { key: "profiles", message: "has an unknown profile: rails" },
+    { key: "profiles", message: "has an unknown profile: nope" },
+    { key: "profiles", message: PROFILES },
+    { key: "profiles", message: PROFILES },
+  ]);
+});
+
+test("a name that does not exist is a problem when the names are given", () => {
+  const value = {
+    branches: { production: "main" },
+    adapter: "python",
+    profiles: { ".": ["rails"] },
+  };
+
+  expect(problemsOf(value, KNOWN)).toEqual([
+    { key: "adapter", message: "is not a known adapter: python" },
+    { key: "profiles", message: "has an unknown profile: rails" },
+  ]);
+  expect(parseConfig(JSON.stringify(value))).toMatchObject({ ok: true });
+});
+
+test.each(["generic", "typescript"])(
+  "the adapter %s is valid when the names are given",
+  (adapter) => {
+    const text = JSON.stringify(withSection("adapter", adapter));
+
+    expect(parseConfig(text, KNOWN)).toEqual({
+      ok: true,
+      config: { ...MINIMAL_CONFIG, adapter },
+    });
+  },
+);
+
+test("generic is not a profile unless the names say so", () => {
+  const value = withSection("profiles", { ".": ["generic"] });
+
+  expect(problemsOf(value, KNOWN)).toEqual([
+    { key: "profiles", message: "has an unknown profile: generic" },
+  ]);
+});
+
+test("the adapter and the profiles come out as declared", () => {
+  const value = {
+    branches: { production: "main" },
+    adapter: "typescript",
+    profiles: { ".": [], "apps/api": ["nestjs", "prisma"], "a.b/c-d": ["x"] },
+  };
+
+  expect(parseConfig(JSON.stringify(value))).toEqual({
+    ok: true,
+    config: {
+      ...MINIMAL_CONFIG,
+      adapter: "typescript",
+      profiles: value.profiles,
+    },
+  });
+});
+
+test("__proto__ is a folder like any other", () => {
+  const text =
+    '{ "branches": { "production": "main" }, "profiles": { "__proto__": ["prisma", "rails"] } }';
+
+  expect(problemsOf(text, KNOWN)).toEqual([
+    { key: "profiles", message: "has an unknown profile: rails" },
+  ]);
+
+  const result = parseConfig(text);
+  if (!result.ok) {
+    throw new Error("the configuration is not valid");
+  }
+  expect(Object.keys(result.config.profiles)).toEqual(["__proto__"]);
+  expect(Object.getPrototypeOf(result.config.profiles)).toBe(Object.prototype);
+});
+
+test("two results do not share their default profiles", () => {
+  const first = parseConfig(MINIMAL);
+  const second = parseConfig(MINIMAL);
+  if (!first.ok || !second.ok) {
+    throw new Error("the configuration is not valid");
+  }
+
+  first.config.profiles["."] = ["prisma"];
+
+  expect(second.config.profiles).toEqual({});
 });
