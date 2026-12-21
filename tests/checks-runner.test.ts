@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import {
   type Check,
   type CheckContext,
@@ -66,6 +66,10 @@ function never(): Promise<CheckOutcome> {
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 test("a failing check produces a finding with every field, in the order of the type", async () => {
   // Written in another order on purpose.
@@ -194,6 +198,23 @@ test("what a check does after its time limit is ignored", async () => {
   await wait(40);
 
   expect(runs[0]?.message).toBe("timed out after 10 ms");
+});
+
+test.each<[string, Check["run"]]>([
+  ["passes", () => PASS],
+  [
+    "throws",
+    () => {
+      throw new Error("it broke");
+    },
+  ],
+  ["rejects", () => Promise.reject(new Error("it rejected"))],
+])("a check that %s in time leaves no timer behind", async (_name, run) => {
+  vi.useFakeTimers();
+
+  await runChecks([check("T01", run)], CONTEXT, 3);
+
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 test("a check that throws is an error, and the others run", async () => {
