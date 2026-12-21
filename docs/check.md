@@ -1,0 +1,165 @@
+# The check command
+
+`kletus check` judges the change you are working on before you push it. It
+compares what is on disk with the base branch, runs the fast checks and
+prints what it found. It does not fetch anything from the network, and it
+does not change your files, your commits or what you have staged.
+
+This is a first version. It runs one check, C09, the size of the change. The
+other fast checks and the risk level arrive with the rest of milestone 1 of
+the [roadmap](roadmap.md).
+
+## Usage
+
+    kletus check [--json] [--base <ref>]
+
+| Option         | Effect                                                        |
+| -------------- | ------------------------------------------------------------- |
+| `--json`       | Prints the report as JSON instead of text                     |
+| `--base <ref>` | Compares against this branch or commit, not the declared base |
+
+How the tool is installed on a machine is not decided yet. Until then, run
+`npm ci` and `npm run build` in a clone of this repository, and call
+`node <clone>/dist/cli.js check` from the repository you want to judge. It
+needs Node 26 or later and Git.
+
+## The configuration file
+
+A repository declares how it is judged in `kletus.json`, at its root. The
+file is JSON and it is strict: a key that is not in this table is an error
+that names the key.
+
+| Key                   | Value                           | Default      | Meaning                                                                    |
+| --------------------- | ------------------------------- | ------------ | -------------------------------------------------------------------------- |
+| `branches.production` | Branch name                     | Required     | The branch that goes to production                                         |
+| `branches.staging`    | Branch name                     | None         | The branch where tasks are merged first, in a repository with two branches |
+| `commands.format`     | List of strings, at least one   | Not declared | The program that checks the formatting, and its arguments                  |
+| `commands.lint`       | List of strings, at least one   | Not declared | The program that runs the lint, and its arguments                          |
+| `commands.typecheck`  | List of strings, at least one   | Not declared | The program that checks the types, and its arguments                       |
+| `commands.test`       | List of strings, at least one   | Not declared | The program that runs the tests, and its arguments                         |
+| `commands.build`      | List of strings, at least one   | Not declared | The program that builds the project, and its arguments                     |
+| `paths.tests`         | List of patterns                | Empty        | The test files                                                             |
+| `paths.manifests`     | List of patterns                | Empty        | The files that declare dependencies                                        |
+| `paths.lockfiles`     | List of patterns                | Empty        | The lockfiles                                                              |
+| `paths.generated`     | List of patterns                | Empty        | The files a program generates                                              |
+| `paths.tasks`         | List of patterns                | Empty        | The task descriptions                                                      |
+| `limits.changedLines` | Whole number, greater than zero | 600          | The most lines a change may add and remove                                 |
+
+`branches.staging` cannot name the same branch as `branches.production`. A
+command is a list, such as `["npm", "run", "lint"]`, and runs without a
+shell. No check uses the commands yet.
+
+The smallest valid file:
+
+```json
+{ "branches": { "production": "main" } }
+```
+
+### Patterns
+
+A pattern is compared with the path of a file, relative to the root of the
+repository and written with `/`, and has to match all of it. To take in
+everything under a folder, write `docs/tasks/**`. Any character that is not
+in this table matches itself.
+
+| Symbol | Matches                                                          |
+| ------ | ---------------------------------------------------------------- |
+| `*`    | Any text inside one part of the path, also none. It stops at `/` |
+| `?`    | One character that is not a `/`                                  |
+| `**`   | As a whole part of the path: any number of parts, also none      |
+
+A dot at the start of a name is not special: `**` matches
+`.github/workflows/ci.yml`. Upper and lower case are different.
+
+These patterns are errors: an empty one; one that starts or ends with `/`;
+one with an empty part, a `.` part or a `..` part; one where `**` shares a
+part with other text, such as `**.ts`; and one that uses `[`, `]`, `{`, `}`,
+`!` or `\`, which are not supported. To name a file that has one of those
+characters, put `?` in its place.
+
+## What is compared
+
+The base branch is `branches.staging` when the repository declares it, and
+`branches.production` otherwise. `check` looks for that branch in
+`upstream`, then in `origin`, then among the local branches, and uses the
+first it finds. `--base` replaces all of that, and Git reads its value as
+it is: `--base main` is the local branch.
+
+The change is everything that differs between the point where your branch
+left the base and what is on disk now: commits, staged and unstaged edits,
+and new files that Git does not ignore. A repository nested inside yours
+that Git does not ignore is an error: ignore it or remove it.
+
+The change is judged with the `kletus.json` of the base branch, not with
+its own: editing the limit in a change does not raise the limit for that
+change. When the base branch has no `kletus.json`, the one on disk is used
+and the report says so.
+
+`check` helps whoever writes a change; it is not a guard. The name of the
+base branch comes from the `kletus.json` on disk, or from `--base`, so
+whoever runs it chooses what the change is compared with.
+
+## C09, the size of the change
+
+C09 blocks a change that adds and removes more lines than
+`limits.changedLines`. These files do not count: the ones in `paths.tests`,
+`paths.lockfiles` and `paths.generated`, and the ones in `paths.tasks`
+whose name ends in `.md`. Any other file matched by `paths.tasks` does
+count.
+
+Until the risk level exists, C09 runs on every change, including one that
+only touches documentation.
+
+## The report
+
+With `--json`, the report goes to standard output in this form:
+
+```json
+{
+  "schema": 1,
+  "command": "check",
+  "result": "blocked",
+  "error": null,
+  "base": {
+    "ref": "upstream/main",
+    "commit": "3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1",
+    "mergeBase": "3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1"
+  },
+  "config": "base",
+  "risk": null,
+  "checks": [
+    {
+      "id": "C09",
+      "name": "change-size",
+      "effect": "block",
+      "status": "fail",
+      "message": null
+    }
+  ],
+  "findings": [
+    {
+      "check": "C09",
+      "effect": "block",
+      "file": null,
+      "line": null,
+      "rule": "change-too-large",
+      "message": "The change has 742 counted lines; the limit is 600.",
+      "fix": "Split the change into smaller pull requests.",
+      "patch": null
+    }
+  ]
+}
+```
+
+Each check ends in one of four states: `pass`, `fail`, `error` or
+`not-covered`, which means the check applied and could not look. A finding
+always has the same eight fields; the ones that do not apply are `null`.
+
+| Result       | Meaning                                                                      | Exit code |
+| ------------ | ---------------------------------------------------------------------------- | --------- |
+| `pass`       | No blocking check failed                                                     | 0         |
+| `blocked`    | A blocking check found something                                             | 1         |
+| `incomplete` | A check could not finish or could not look, or `check` could not start       | 2         |
+| None         | An option or a command is misspelled. A usage message goes to standard error | 3         |
+
+`incomplete` wins over `blocked`: what could not be checked does not pass.
