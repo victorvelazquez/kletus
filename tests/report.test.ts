@@ -1,0 +1,358 @@
+import { expect, test } from "vitest";
+import type {
+  CheckRun,
+  CheckStatus,
+  Effect,
+  Finding,
+} from "../src/core/checks/index.js";
+import {
+  buildReport,
+  exitCode,
+  EXIT,
+  failureReport,
+  renderJson,
+  renderText,
+} from "../src/core/report/index.js";
+import { EXAMPLE_COMMIT, EXAMPLE_REPORT } from "./helpers/report-example.ts";
+
+const BASE = {
+  ref: "upstream/main",
+  commit: EXAMPLE_COMMIT,
+  mergeBase: EXAMPLE_COMMIT,
+};
+
+const EXAMPLE_JSON = `{
+  "schema": 1,
+  "command": "check",
+  "result": "blocked",
+  "error": null,
+  "base": {
+    "ref": "upstream/main",
+    "commit": "3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1",
+    "mergeBase": "3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1"
+  },
+  "config": "base",
+  "risk": null,
+  "checks": [
+    {
+      "id": "C09",
+      "name": "change-size",
+      "effect": "block",
+      "status": "fail",
+      "message": null
+    }
+  ],
+  "findings": [
+    {
+      "check": "C09",
+      "effect": "block",
+      "file": null,
+      "line": null,
+      "rule": "change-too-large",
+      "message": "The change has 742 counted lines; the limit is 600.",
+      "fix": "Split the change into smaller pull requests.",
+      "patch": null
+    }
+  ]
+}
+`;
+
+function finding(
+  check: string,
+  effect: Effect,
+  rule: string,
+  file: string | null,
+  line: number | null,
+): Finding {
+  return {
+    check,
+    effect,
+    file,
+    line,
+    rule,
+    message: `Message of ${rule}.`,
+    fix: `Fix of ${rule}.`,
+    patch: null,
+  };
+}
+
+function run(
+  id: string,
+  effect: Effect,
+  status: CheckStatus,
+  message: string | null = null,
+  findings: Finding[] = [],
+): CheckRun {
+  if (status === "fail" && findings.length === 0) {
+    findings = [finding(id, effect, "test-rule", null, null)];
+  }
+  return { id, name: `name-${id}`, effect, status, message, findings };
+}
+
+function report(runs: readonly CheckRun[]) {
+  return buildReport({ base: BASE, config: "base", runs });
+}
+
+// The runs that build the example report, as the runner returns them.
+const EXAMPLE_RUNS: CheckRun[] = [
+  {
+    id: "C09",
+    name: "change-size",
+    effect: "block",
+    status: "fail",
+    message: null,
+    findings: EXAMPLE_REPORT.findings,
+  },
+];
+
+test.each<[string, CheckRun[], "pass" | "blocked" | "incomplete"]>([
+  ["every check passes", [run("C01", "block", "pass")], "pass"],
+  ["a blocking check fails", [run("C01", "block", "fail")], "blocked"],
+  ["a warning check fails", [run("C01", "warn", "fail")], "pass"],
+  [
+    "an error and a failure",
+    [run("C01", "block", "error", "boom"), run("C02", "block", "fail")],
+    "incomplete",
+  ],
+  [
+    "a failure and an error",
+    [run("C01", "block", "fail"), run("C02", "block", "error", "boom")],
+    "incomplete",
+  ],
+  [
+    "a blocking check is not covered",
+    [run("C01", "block", "not-covered", "no tool")],
+    "incomplete",
+  ],
+  ["a warning check errors", [run("C01", "warn", "error", "boom")], "pass"],
+  [
+    "a warning check is not covered",
+    [run("C01", "warn", "not-covered", "no tool")],
+    "pass",
+  ],
+  [
+    "a blocking failure and a warning error",
+    [run("C01", "block", "fail"), run("C02", "warn", "error", "boom")],
+    "blocked",
+  ],
+  ["there are no checks", [], "pass"],
+])("the result when %s", (_name, runs, expected) => {
+  expect(report(runs).result).toBe(expected);
+});
+
+test("the exit code tells pass, blocked and incomplete apart", () => {
+  expect(exitCode(report([run("C01", "block", "pass")]))).toBe(0);
+  expect(exitCode(report([run("C01", "block", "fail")]))).toBe(1);
+  expect(exitCode(report([run("C01", "block", "error", "boom")]))).toBe(2);
+  expect(exitCode(failureReport("git", ["not a repository"]))).toBe(2);
+  expect(EXIT).toEqual({ pass: 0, blocked: 1, incomplete: 2, usage: 3 });
+});
+
+test("the report carries every check and the findings in their order", () => {
+  const first = finding("C01", "warn", "rule-a", "src/a.ts", 1);
+  const second = finding("C03", "block", "rule-b", null, null);
+  const built = buildReport({
+    base: BASE,
+    config: "worktree",
+    runs: [
+      run("C01", "warn", "fail", null, [first]),
+      run("C02", "block", "not-covered", "no tool"),
+      run("C03", "block", "fail", null, [second]),
+    ],
+  });
+
+  expect(built).toEqual({
+    schema: 1,
+    command: "check",
+    result: "incomplete",
+    error: null,
+    base: BASE,
+    config: "worktree",
+    risk: null,
+    checks: [
+      {
+        id: "C01",
+        name: "name-C01",
+        effect: "warn",
+        status: "fail",
+        message: null,
+      },
+      {
+        id: "C02",
+        name: "name-C02",
+        effect: "block",
+        status: "not-covered",
+        message: "no tool",
+      },
+      {
+        id: "C03",
+        name: "name-C03",
+        effect: "block",
+        status: "fail",
+        message: null,
+      },
+    ],
+    findings: [first, second],
+  });
+});
+
+test("a command that could not start gives an incomplete report", () => {
+  expect(failureReport("internal", ["first", "second"])).toEqual({
+    schema: 1,
+    command: "check",
+    result: "incomplete",
+    error: { kind: "internal", messages: ["first", "second"] },
+    base: null,
+    config: null,
+    risk: null,
+    checks: [],
+    findings: [],
+  });
+  expect(failureReport("config", ["bad"], BASE).base).toEqual(BASE);
+});
+
+test("the JSON output is the example report, key by key", () => {
+  expect(renderJson(EXAMPLE_REPORT)).toBe(EXAMPLE_JSON);
+  expect(JSON.parse(EXAMPLE_JSON)).toEqual(EXAMPLE_REPORT);
+});
+
+test("the JSON output of a built report has the keys in the order of the type", () => {
+  // The base arrives with its keys in another order.
+  const base = {
+    mergeBase: EXAMPLE_COMMIT,
+    commit: EXAMPLE_COMMIT,
+    ref: "upstream/main",
+  };
+  const built = buildReport({ base, config: "base", runs: EXAMPLE_RUNS });
+
+  expect(renderJson(built)).toBe(EXAMPLE_JSON);
+  expect(renderJson(failureReport("git", ["boom"], base))).toContain(
+    `"base": {\n    "ref": "upstream/main",\n    "commit"`,
+  );
+});
+
+test("the JSON output lists the checks that were not covered", () => {
+  const parsed = JSON.parse(
+    renderJson(
+      report([
+        run("C06", "block", "not-covered", "no test command is declared"),
+        run("C07", "block", "not-covered", "no test files are declared"),
+      ]),
+    ),
+  ) as { checks: unknown };
+
+  expect(parsed.checks).toEqual([
+    {
+      id: "C06",
+      name: "name-C06",
+      effect: "block",
+      status: "not-covered",
+      message: "no test command is declared",
+    },
+    {
+      id: "C07",
+      name: "name-C07",
+      effect: "block",
+      status: "not-covered",
+      message: "no test files are declared",
+    },
+  ]);
+});
+
+test("the text output of the example report", () => {
+  expect(renderText(EXAMPLE_REPORT)).toBe(
+    [
+      "kletus check: blocked",
+      "Base: upstream/main (3f2a9c1), configuration from the base branch",
+      "C09 change-size: fail",
+      "",
+      "C09 change-too-large",
+      "  The change has 742 counted lines; the limit is 600.",
+      "  Fix: Split the change into smaller pull requests.",
+      "",
+    ].join("\n"),
+  );
+});
+
+test("the text output of a command that could not start", () => {
+  const base = { ref: "main", commit: EXAMPLE_COMMIT, mergeBase: "" };
+  const failed = failureReport(
+    "config",
+    ["kletus.json at main: limits.changedLine: unknown key"],
+    base,
+  );
+
+  expect(renderText(failed)).toBe(
+    [
+      "kletus check: incomplete",
+      "Error (config): kletus.json at main: limits.changedLine: unknown key",
+      "Base: main (3f2a9c1)",
+      "",
+    ].join("\n"),
+  );
+});
+
+test("the text output shows one line per error message, and no base without one", () => {
+  expect(renderText(failureReport("git", ["first", "second"]))).toBe(
+    "kletus check: incomplete\nError (git): first\nError (git): second\n",
+  );
+});
+
+test("the text output lists the checks that were not covered, with their reason", () => {
+  const text = renderText(
+    report([
+      run("C05", "block", "pass"),
+      run("C06", "block", "not-covered", "no test command is declared"),
+      run("C07", "warn", "not-covered", "no test files are declared"),
+    ]),
+  );
+
+  expect(text).toBe(
+    [
+      "kletus check: incomplete",
+      "Base: upstream/main (3f2a9c1), configuration from the base branch",
+      "C05 name-C05: pass",
+      "C06 name-C06: not-covered - no test command is declared",
+      "C07 name-C07: not-covered (warning) - no test files are declared",
+      "Not covered: C06, C07",
+      "",
+    ].join("\n"),
+  );
+});
+
+test("the text output shows errors, warnings and where each finding is", () => {
+  const built = buildReport({
+    base: BASE,
+    config: "worktree",
+    runs: [
+      run("C04", "warn", "fail", null, [
+        finding("C04", "warn", "no-console", "src/a.ts", 12),
+        finding("C04", "warn", "no-debugger", "src/b.ts", null),
+        finding("C04", "warn", "no-todo", null, 7),
+      ]),
+      run("C05", "block", "error", "timed out after 60000 ms"),
+    ],
+  });
+
+  expect(renderText(built)).toBe(
+    [
+      "kletus check: incomplete",
+      "Base: upstream/main (3f2a9c1), configuration from the working tree",
+      "C04 name-C04: fail (warning)",
+      "C05 name-C05: error - timed out after 60000 ms",
+      "",
+      "C04 no-console src/a.ts:12",
+      "  Message of no-console.",
+      "  Fix: Fix of no-console.",
+      "",
+      "C04 no-debugger src/b.ts",
+      "  Message of no-debugger.",
+      "  Fix: Fix of no-debugger.",
+      "",
+      "C04 no-todo",
+      "  Message of no-todo.",
+      "  Fix: Fix of no-todo.",
+      "",
+    ].join("\n"),
+  );
+});

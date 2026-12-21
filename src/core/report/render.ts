@@ -1,0 +1,55 @@
+import type { Report } from "./report.js";
+
+const CONFIG_SOURCE = {
+  base: ", configuration from the base branch",
+  worktree: ", configuration from the working tree",
+} as const;
+
+/** The report as JSON, with the keys in the order of the type. */
+export function renderJson(report: Report): string {
+  return `${JSON.stringify(report, null, 2)}\n`;
+}
+
+/** The same report for a person: one line per check, one block per finding. */
+export function renderText(report: Report): string {
+  const lines = [`kletus check: ${report.result}`];
+  if (report.error !== null) {
+    for (const message of report.error.messages) {
+      lines.push(`Error (${report.error.kind}): ${message}`);
+    }
+  }
+  if (report.base !== null) {
+    const source = report.config === null ? "" : CONFIG_SOURCE[report.config];
+    const commit = report.base.commit.slice(0, 7);
+    lines.push(`Base: ${report.base.ref} (${commit})${source}`);
+  }
+  for (const check of report.checks) {
+    const warning = check.effect === "warn" ? " (warning)" : "";
+    const message = check.message === null ? "" : ` - ${check.message}`;
+    lines.push(
+      `${check.id} ${check.name}: ${check.status}${warning}${message}`,
+    );
+  }
+  const notCovered = report.checks.filter(
+    (check) => check.status === "not-covered",
+  );
+  if (notCovered.length > 0) {
+    lines.push(
+      `Not covered: ${notCovered.map((check) => check.id).join(", ")}`,
+    );
+  }
+  for (const finding of report.findings) {
+    let place = "";
+    if (finding.file !== null) {
+      const line = finding.line === null ? "" : `:${String(finding.line)}`;
+      place = ` ${finding.file}${line}`;
+    }
+    lines.push(
+      "",
+      `${finding.check} ${finding.rule}${place}`,
+      `  ${finding.message}`,
+      `  Fix: ${finding.fix}`,
+    );
+  }
+  return `${lines.join("\n")}\n`;
+}
