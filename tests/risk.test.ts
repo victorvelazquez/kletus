@@ -234,6 +234,12 @@ test("a change over the size limit is level 2", () => {
   expect(
     risk([file("a.ts", "modified", 10), file("b.md", "modified", 700)], SOURCE),
   ).toEqual(expected(2, ["change-too-large"]));
+  // The lines of a generated file do not count, as in C09.
+  expect(
+    risk([file("a.ts", "modified", 10), file("gen/big.ts", "modified", 700)], {
+      paths: { source: ["**/*.ts"], generated: ["gen/**"] },
+    }),
+  ).toEqual(expected(1, ["code"]));
   expect(
     risk([file("a.ts", "modified", 11)], {
       ...SOURCE,
