@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { ADAPTERS } from "./adapters/index.js";
 import { runCheck } from "./core/commands/check.js";
 import { runRisk } from "./core/commands/risk.js";
 import {
@@ -12,6 +13,7 @@ import {
   renderText,
   riskExitCode,
 } from "./core/report/index.js";
+import { PROFILES } from "./profiles/index.js";
 
 export interface CliResult {
   exitCode: number;
@@ -97,7 +99,11 @@ export async function run(
     return { exitCode: EXIT.pass, stdout: `${readVersion()}\n`, stderr: "" };
   }
   // The report always goes to standard output, also when it is incomplete.
-  const where = { cwd: options.cwd ?? process.cwd(), base: command.base };
+  const where = {
+    cwd: options.cwd ?? process.cwd(),
+    base: command.base,
+    extensions: { adapters: ADAPTERS, profiles: PROFILES },
+  };
   if (command.name === "risk") {
     const result = await runRisk(where);
     return {
