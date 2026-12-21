@@ -1,4 +1,4 @@
-import type { Report } from "../../src/core/report/index.js";
+import type { Report, RiskReport } from "../../src/core/report/index.js";
 
 export const EXAMPLE_COMMIT = "3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1";
 
@@ -39,4 +39,23 @@ export const EXAMPLE_REPORT: Report = {
       patch: null,
     },
   ],
+};
+
+/** The result the documentation shows: a change to the dependencies. */
+export const EXAMPLE_RISK_REPORT: RiskReport = {
+  schema: 1,
+  command: "risk",
+  error: null,
+  base: EXAMPLE_REPORT.base,
+  config: "base",
+  risk: {
+    level: 2,
+    signals: [
+      {
+        name: "dependency-change",
+        level: 2,
+        files: ["package-lock.json", "package.json"],
+      },
+    ],
+  },
 };

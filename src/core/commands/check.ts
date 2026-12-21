@@ -1,10 +1,12 @@
 // The check command: judges the change on disk against the base branch, with
 // the configuration the base branch has. It decides; src/cli.ts reads the
-// arguments and writes the output.
+// arguments and writes the output. The risk command takes the same steps
+// through judge, with no checks.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CHECKS, runChecks } from "../checks/index.js";
+import type { Check } from "../checks/index.js";
 import { CONFIG_FILE, parseConfig } from "../config/index.js";
 import type { Config } from "../config/index.js";
 import {
@@ -56,14 +58,14 @@ function parse(text: string, where: string): Config {
 }
 
 /**
- * Runs the check command in the repository that contains cwd. A null base is
- * the branch the configuration on disk declares. Never throws and never
- * rejects: whatever stops the command comes back as an incomplete report.
+ * Judges the change in the repository that contains cwd with these checks. A
+ * null base is the branch the configuration on disk declares. Never throws
+ * and never rejects: whatever stops it comes back as an incomplete report.
  */
-export async function runCheck(options: {
-  cwd: string;
-  base: string | null;
-}): Promise<Report> {
+export async function judge(
+  options: { cwd: string; base: string | null },
+  checks: readonly Check[],
+): Promise<Report> {
   let base: Base | undefined;
   try {
     const root = findRoot(options.cwd);
@@ -112,7 +114,7 @@ export async function runCheck(options: {
     // configuration the checks get: a change cannot lower its own level.
     const risk = assessRisk(change, config);
     const runs = await runChecks(
-      CHECKS,
+      checks,
       { root, base, config, change },
       risk.level,
     );
@@ -128,4 +130,12 @@ export async function runCheck(options: {
       base,
     );
   }
+}
+
+/** Runs the check command: judges the change with the real checks. */
+export function runCheck(options: {
+  cwd: string;
+  base: string | null;
+}): Promise<Report> {
+  return judge(options, CHECKS);
 }

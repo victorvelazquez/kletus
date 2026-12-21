@@ -11,10 +11,17 @@ import {
   EXIT,
   failureReport,
   renderJson,
+  renderRiskJson,
+  renderRiskText,
   renderText,
+  riskReport,
 } from "../src/core/report/index.js";
 import type { Risk } from "../src/core/risk/index.js";
-import { EXAMPLE_COMMIT, EXAMPLE_REPORT } from "./helpers/report-example.ts";
+import {
+  EXAMPLE_COMMIT,
+  EXAMPLE_REPORT,
+  EXAMPLE_RISK_REPORT,
+} from "./helpers/report-example.ts";
 
 const BASE = {
   ref: "upstream/main",
@@ -390,6 +397,119 @@ test("the text output shows errors, warnings and where each finding is", () => {
       "C04 no-todo",
       "  Message of no-todo.",
       "  Fix: Fix of no-todo.",
+      "",
+    ].join("\n"),
+  );
+});
+
+const EXAMPLE_RISK_JSON = `{
+  "schema": 1,
+  "command": "risk",
+  "error": null,
+  "base": {
+    "ref": "upstream/main",
+    "commit": "3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1",
+    "mergeBase": "3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1"
+  },
+  "config": "base",
+  "risk": {
+    "level": 2,
+    "signals": [
+      {
+        "name": "dependency-change",
+        "level": 2,
+        "files": [
+          "package-lock.json",
+          "package.json"
+        ]
+      }
+    ]
+  }
+}
+`;
+
+test("the JSON output of risk is the example result, key by key", () => {
+  expect(renderRiskJson(EXAMPLE_RISK_REPORT)).toBe(EXAMPLE_RISK_JSON);
+  expect(JSON.parse(EXAMPLE_RISK_JSON)).toEqual(EXAMPLE_RISK_REPORT);
+});
+
+test("the result of risk is the report without its verdict, in the order of the type", () => {
+  const built = buildReport({
+    base: BASE,
+    config: "base",
+    risk: EXAMPLE_RISK_REPORT.risk ?? CODE,
+    runs: [run("C09", "block", "fail")],
+  });
+
+  expect(renderRiskJson(riskReport(built))).toBe(EXAMPLE_RISK_JSON);
+});
+
+test("the text output of risk for the example result", () => {
+  expect(renderRiskText(EXAMPLE_RISK_REPORT)).toBe(
+    [
+      "kletus risk: level 2",
+      "Base: upstream/main (3f2a9c1), configuration from the base branch",
+      "dependency-change",
+      "  package-lock.json",
+      "  package.json",
+      "",
+    ].join("\n"),
+  );
+});
+
+test("the text output of risk has one line per signal, with or without files", () => {
+  const built = buildReport({
+    base: BASE,
+    config: "worktree",
+    risk: TWO_SIGNALS,
+    runs: [],
+  });
+
+  expect(renderRiskText(riskReport(built))).toBe(
+    [
+      "kletus risk: level 2",
+      "Base: upstream/main (3f2a9c1), configuration from the working tree",
+      "change-too-large",
+      "unknown-file-type",
+      "  a.bin",
+      "  b.bin",
+      "",
+    ].join("\n"),
+  );
+});
+
+test("the text output of a risk command that could not start", () => {
+  expect(
+    renderRiskText(riskReport(failureReport("git", ["first", "second"]))),
+  ).toBe("kletus risk: incomplete\nError (git): first\nError (git): second\n");
+});
+
+test("the text output of a risk command that stopped after the base", () => {
+  const base = { ref: "main", commit: EXAMPLE_COMMIT, mergeBase: "" };
+  const failed = riskReport(
+    failureReport(
+      "config",
+      ["kletus.json at main: risk.level4: unknown key"],
+      base,
+    ),
+  );
+
+  expect(failed).toEqual({
+    schema: 1,
+    command: "risk",
+    error: {
+      kind: "config",
+      messages: ["kletus.json at main: risk.level4: unknown key"],
+    },
+    base,
+    config: null,
+    risk: null,
+  });
+  expect(renderRiskText(failed)).toBe(
+    [
+      "kletus risk: incomplete",
+      "Error (config): kletus.json at main: risk.level4: unknown key",
+      "Base: main (3f2a9c1)",
       "",
     ].join("\n"),
   );

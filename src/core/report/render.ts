@@ -10,9 +10,14 @@ export function renderJson(report: Report): string {
   return `${JSON.stringify(report, null, 2)}\n`;
 }
 
-/** The same report for a person: one line per check, one block per finding. */
-export function renderText(report: Report): string {
-  const lines = [`kletus check: ${report.result}`];
+/**
+ * The lines every command writes after its first one: why it could not
+ * start, and the base it compared against.
+ */
+export function contextLines(
+  report: Pick<Report, "error" | "base" | "config">,
+): string[] {
+  const lines: string[] = [];
   if (report.error !== null) {
     for (const message of report.error.messages) {
       lines.push(`Error (${report.error.kind}): ${message}`);
@@ -23,6 +28,12 @@ export function renderText(report: Report): string {
     const commit = report.base.commit.slice(0, 7);
     lines.push(`Base: ${report.base.ref} (${commit})${source}`);
   }
+  return lines;
+}
+
+/** The same report for a person: one line per check, one block per finding. */
+export function renderText(report: Report): string {
+  const lines = [`kletus check: ${report.result}`, ...contextLines(report)];
   if (report.risk !== null) {
     const signals = report.risk.signals.map((signal) => signal.name);
     lines.push(

@@ -4,7 +4,13 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { run } from "../src/cli.js";
 import { runCheck } from "../src/core/commands/check.js";
-import { renderJson, renderText } from "../src/core/report/index.js";
+import { runRisk } from "../src/core/commands/risk.js";
+import {
+  renderJson,
+  renderRiskJson,
+  renderRiskText,
+  renderText,
+} from "../src/core/report/index.js";
 import {
   createFixtureRepo,
   type FixtureRepo,
@@ -18,6 +24,7 @@ const manifest = JSON.parse(
 ) as { version: string };
 
 const USAGE = `Usage: kletus check [--json] [--base <ref>]
+       kletus risk [--json] [--base <ref>]
        kletus --version
 `;
 
@@ -130,7 +137,72 @@ test("without a folder, check runs in the current one", async () => {
   );
 });
 
+test("risk --json prints the result as JSON and ends with 0", async () => {
+  const cwd = createRepo(5).dir;
+
+  expect(await run(["risk", "--json"], { cwd })).toEqual({
+    exitCode: 0,
+    stdout: renderRiskJson(await runRisk({ cwd, base: null })),
+    stderr: "",
+  });
+});
+
+test("without --json, risk prints the readable result", async () => {
+  const cwd = createRepo(5).dir;
+
+  const result = await run(["risk"], { cwd });
+
+  expect(result.stdout).toBe(
+    renderRiskText(await runRisk({ cwd, base: null })),
+  );
+  expect(result.stdout.split("\n")[0]).toBe("kletus risk: level 2");
+  expect(result.stderr).toBe("");
+});
+
+test("--base reaches the risk command", async () => {
+  const repo = createRepo(5);
+  const commit = repo.git("rev-parse", "main");
+
+  const result = await run(["risk", "--json", "--base", commit], {
+    cwd: repo.dir,
+  });
+
+  expect(result.exitCode).toBe(0);
+  expect(JSON.parse(result.stdout)).toMatchObject({ base: { ref: commit } });
+});
+
+test("risk ends with 2 outside a repository, with the result on standard output", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "kletus-cli-"));
+  folders.push(cwd);
+
+  expect(await run(["risk", "--json"], { cwd })).toEqual({
+    exitCode: 2,
+    stdout: renderRiskJson(await runRisk({ cwd, base: null })),
+    stderr: "",
+  });
+});
+
+test("risk ends with 0 for a change of level 3, and for one check blocks", async () => {
+  const level3 = createRepo(5);
+  level3.writeFile(
+    "kletus.json",
+    `${JSON.stringify({ branches: { production: "main" }, limits: {} })}\n`,
+  );
+  const large = createRepo(601).dir;
+
+  const result = await run(["risk", "--json"], { cwd: level3.dir });
+
+  expect(JSON.parse(result.stdout)).toMatchObject({ risk: { level: 3 } });
+  expect(result.exitCode).toBe(0);
+  expect((await run(["risk"], { cwd: large })).exitCode).toBe(0);
+});
+
 test.each([
+  [["risk", "extra"]],
+  [["risk", "--jsno"]],
+  [["risk", "--version"]],
+  [["risk", "--base", ""]],
+  [["check", "risk"]],
   [["check", "--jsno"]],
   [["check", "--base"]],
   [["check", "--base", ""]],
