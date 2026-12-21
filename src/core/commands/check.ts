@@ -17,6 +17,7 @@ import {
 import type { Base } from "../git/index.js";
 import { buildReport, failureReport } from "../report/index.js";
 import type { Report } from "../report/index.js";
+import { assessRisk } from "../risk/index.js";
 
 class ConfigError extends Error {
   readonly messages: string[];
@@ -107,9 +108,15 @@ export async function runCheck(options: {
     // The root, never cwd: Git writes the paths of untracked files relative
     // to the folder it is given.
     const change = readChange(root, base.mergeBase);
-    // Level 3 until the risk engine exists: every check runs.
-    const runs = await runChecks(CHECKS, { root, base, config, change }, 3);
-    return buildReport({ base, config: source, runs });
+    // The level decides which checks run. It comes from the same
+    // configuration the checks get: a change cannot lower its own level.
+    const risk = assessRisk(change, config);
+    const runs = await runChecks(
+      CHECKS,
+      { root, base, config, change },
+      risk.level,
+    );
+    return buildReport({ base, config: source, risk, runs });
   } catch (error) {
     if (error instanceof ConfigError) {
       return failureReport("config", error.messages, base);

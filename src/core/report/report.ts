@@ -5,6 +5,7 @@ import type {
   Finding,
 } from "../checks/index.js";
 import type { Base } from "../git/index.js";
+import type { Risk } from "../risk/index.js";
 
 export type Result = "pass" | "blocked" | "incomplete";
 export type FailureKind = "config" | "git" | "internal";
@@ -18,8 +19,8 @@ export interface Report {
   base: Base | null;
   /** Where the configuration was read from. */
   config: "base" | "worktree" | null;
-  /** The risk level. null until the risk engine exists. */
-  risk: null;
+  /** The risk level of the change; null when the command could not start. */
+  risk: Risk | null;
   checks: {
     id: string;
     name: string;
@@ -53,9 +54,21 @@ function copyBase(base: Base): Base {
   return { ref: base.ref, commit: base.commit, mergeBase: base.mergeBase };
 }
 
+function copyRisk(risk: Risk): Risk {
+  return {
+    level: risk.level,
+    signals: risk.signals.map((signal) => ({
+      name: signal.name,
+      level: signal.level,
+      files: signal.files,
+    })),
+  };
+}
+
 export function buildReport(input: {
   base: Base;
   config: "base" | "worktree";
+  risk: Risk;
   runs: readonly CheckRun[];
 }): Report {
   return {
@@ -65,7 +78,7 @@ export function buildReport(input: {
     error: null,
     base: copyBase(input.base),
     config: input.config,
-    risk: null,
+    risk: copyRisk(input.risk),
     checks: input.runs.map((run) => ({
       id: run.id,
       name: run.name,

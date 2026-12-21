@@ -98,7 +98,13 @@ test("blocks a committed change above the limit", async () => {
     error: null,
     base: { ref: "main", commit: main, mergeBase: main },
     config: "base",
-    risk: null,
+    risk: {
+      level: 2,
+      signals: [
+        { name: "change-too-large", level: 2, files: [] },
+        { name: "unknown-file-type", level: 2, files: ["big.txt"] },
+      ],
+    },
     checks: [
       {
         id: "C09",
@@ -122,6 +128,42 @@ test("blocks a committed change above the limit", async () => {
     ],
   });
   expect(exitCode(report)).toBe(1);
+});
+
+test("a change that only touches documentation does not run C09", async () => {
+  const repo = createRepo(MINIMAL);
+  repo.writeFile("notes.md", lines(601));
+  repo.commit("Add 601 lines of notes");
+
+  const report = await runCheck({ cwd: repo.dir, base: null });
+
+  expect(report.result).toBe("pass");
+  expect(report.risk).toEqual({
+    level: 0,
+    signals: [{ name: "docs-only", level: 0, files: [] }],
+  });
+  expect(report.checks).toEqual([]);
+  expect(report.findings).toEqual([]);
+  expect(exitCode(report)).toBe(0);
+});
+
+test("a change cannot lower its own risk level", async () => {
+  const repo = createRepo({ ...MINIMAL, risk: { level3: ["add.ts"] } });
+  writeConfig(repo, MINIMAL);
+  repo.writeFile("add.ts", "export const changed = true;\n");
+  repo.commit("Change add.ts and stop declaring it");
+
+  const report = await runCheck({ cwd: repo.dir, base: null });
+
+  expect(report.config).toBe("base");
+  // With the configuration on disk, only gate-config would be raised.
+  expect(report.risk).toEqual({
+    level: 3,
+    signals: [
+      { name: "declared-level-3", level: 3, files: ["add.ts"] },
+      { name: "gate-config", level: 3, files: ["kletus.json"] },
+    ],
+  });
 });
 
 test("lets a small change pass", async () => {
