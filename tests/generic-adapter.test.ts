@@ -198,6 +198,24 @@ test("the adapter reads the base when the configuration comes from it", async ()
   expect(result.risk).toEqual(CODE);
 });
 
+test("the adapter reads the tip of the base, not the common ancestor", async () => {
+  const repo = createRepo({ "kletus.json": FAKE, "marker.txt": "none.x\n" });
+  repo.git("switch", "--quiet", "main");
+  repo.writeFile("marker.txt", "**/*.py\n");
+  repo.commit("Move main forward");
+  repo.git("switch", "--quiet", "work");
+  repo.writeFile("add.py", "def add(a, b):\n    return b + a\n");
+
+  const result = await runRisk({
+    cwd: repo.dir,
+    base: null,
+    extensions: EXTENSIONS,
+  });
+
+  expect(result.config).toBe("base");
+  expect(result.risk).toEqual(CODE);
+});
+
 test("the adapter reads the disk when the configuration comes from it", async () => {
   const repo = createRepo();
   repo.writeFile("kletus.json", `${JSON.stringify(FAKE)}\n`);
@@ -206,6 +224,22 @@ test("the adapter reads the disk when the configuration comes from it", async ()
 
   const report = await runCheck({
     cwd: repo.dir,
+    base: null,
+    extensions: EXTENSIONS,
+  });
+
+  expect(report).toMatchObject({ result: "pass", config: "worktree" });
+});
+
+test("on disk, the adapter reads from the root, whatever folder it runs in", async () => {
+  const repo = createRepo();
+  repo.writeFile("kletus.json", `${JSON.stringify(FAKE)}\n`);
+  repo.writeFile("marker.txt", "big.py\n");
+  repo.writeFile("big.py", lines(601));
+  mkdirSync(join(repo.dir, "pkg"));
+
+  const report = await runCheck({
+    cwd: join(repo.dir, "pkg"),
     base: null,
     extensions: EXTENSIONS,
   });
