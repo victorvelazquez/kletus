@@ -1,0 +1,131 @@
+import type {
+  Check,
+  CheckContext,
+  CheckOutcome,
+  CheckRun,
+  Effect,
+  Finding,
+  Level,
+} from "./contract.js";
+
+export const DEFAULT_TIMEOUT_MS = 60_000;
+
+function isTimeout(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+// A mistake in the list of checks is a mistake of whoever wrote it, not a
+// result: it stops the run before any check starts.
+function validate(checks: readonly Check[], defaultTimeoutMs: number): void {
+  if (!isTimeout(defaultTimeoutMs)) {
+    throw new Error(`invalid defaultTimeoutMs: ${String(defaultTimeoutMs)}`);
+  }
+  const seen = new Set<string>();
+  for (const check of checks) {
+    if (seen.has(check.id)) {
+      throw new Error(`duplicate check id: ${check.id}`);
+    }
+    seen.add(check.id);
+    if (check.timeoutMs !== undefined && !isTimeout(check.timeoutMs)) {
+      throw new Error(
+        `invalid timeoutMs for ${check.id}: ${String(check.timeoutMs)}`,
+      );
+    }
+  }
+}
+
+function failure(thrown: unknown): CheckOutcome {
+  const message = thrown instanceof Error ? thrown.message : String(thrown);
+  return { status: "error", message };
+}
+
+// Waits for the check or for its time limit, whichever comes first. It never
+// rejects, and it does not wait for a check that does not answer: what that
+// check does after the limit, also a late rejection, is ignored.
+function runOne(
+  check: Check,
+  context: CheckContext,
+  timeoutMs: number,
+): Promise<CheckOutcome> {
+  const controller = new AbortController();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      controller.abort();
+      resolve({
+        status: "error",
+        message: `timed out after ${String(timeoutMs)} ms`,
+      });
+    }, timeoutMs);
+    const settle = (outcome: CheckOutcome): void => {
+      clearTimeout(timer);
+      resolve(outcome);
+    };
+    const fail = (thrown: unknown): void => {
+      settle(failure(thrown));
+    };
+    try {
+      Promise.resolve(check.run(context, controller.signal)).then(settle, fail);
+    } catch (thrown) {
+      fail(thrown);
+    }
+  });
+}
+
+function toRun(check: Check, effect: Effect, outcome: CheckOutcome): CheckRun {
+  let status = outcome.status;
+  let message: string | null = null;
+  let findings: Finding[] = [];
+  if (outcome.status === "fail") {
+    if (outcome.findings.length === 0) {
+      status = "error";
+      message = "failed without findings";
+    } else {
+      // Field by field, in the order of the type: the JSON output depends on
+      // the order of the keys.
+      findings = outcome.findings.map((finding) => ({
+        check: check.id,
+        effect,
+        file: finding.file,
+        line: finding.line,
+        rule: finding.rule,
+        message: finding.message,
+        fix: finding.fix,
+        patch: finding.patch,
+      }));
+    }
+  } else if (outcome.status !== "pass") {
+    message = outcome.message;
+  }
+  return {
+    id: check.id,
+    name: check.name,
+    effect,
+    status,
+    message,
+    findings,
+  };
+}
+
+/**
+ * Runs the checks that have an effect at the level, one at a time and in the
+ * order of the list. The effect of a run comes from the check and the level,
+ * never from what the check returns.
+ */
+export async function runChecks(
+  checks: readonly Check[],
+  context: CheckContext,
+  level: Level,
+  options: { defaultTimeoutMs?: number } = {},
+): Promise<CheckRun[]> {
+  const defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
+  validate(checks, defaultTimeoutMs);
+  const runs: CheckRun[] = [];
+  for (const check of checks) {
+    const effect = check.effects[level];
+    if (effect === null) continue;
+    const timeoutMs = check.timeoutMs ?? defaultTimeoutMs;
+    const outcome = await runOne(check, context, timeoutMs);
+    runs.push(toRun(check, effect, outcome));
+  }
+  return runs;
+}
