@@ -29,6 +29,8 @@ test("the configuration of this repository is valid and is the expected one", ()
       },
       limits: { changedLines: 600 },
       risk: { level2: [], level3: [] },
+      adapter: "generic",
+      profiles: {},
     },
   });
 });
