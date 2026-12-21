@@ -61,7 +61,8 @@ names them in its zone:
 `.github/`, `AGENTS.md`, `eslint.config.js`, `eslint.boundaries.js`,
 `tsconfig.json`, `tsconfig.build.json`, `vitest.config.ts`,
 `.prettierrc.json`, `package.json`, `package-lock.json`, `.npmrc`, `.nvmrc`,
-`.gitleaks.toml`, `scripts/`, `LICENSE`, `SECURITY.md` and `tests/guards/`.
+`.gitleaks.toml`, `scripts/`, `LICENSE`, `SECURITY.md`, `tests/guards/` and
+`kletus.json`.
 
 ## Who decides a question
 

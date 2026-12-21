@@ -22,6 +22,7 @@ const PROTECTED_PATHS = [
   "LICENSE",
   "SECURITY.md",
   "tests/guards/",
+  "kletus.json",
 ];
 
 const OWNER = /^@[\w-]+(?:\/[\w-]+)?$/;
@@ -72,8 +73,8 @@ function sample(paths: string[], owner = "@someone"): string {
   ].join("\n");
 }
 
-test("there are seventeen protected paths", () => {
-  expect(PROTECTED_PATHS).toHaveLength(17);
+test("there are eighteen protected paths", () => {
+  expect(PROTECTED_PATHS).toHaveLength(18);
 });
 
 test("every protected path has an owner and exists", () => {
