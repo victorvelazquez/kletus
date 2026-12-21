@@ -1,26 +1,152 @@
-import { readFileSync } from "node:fs";
-import { expect, test } from "vitest";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, test } from "vitest";
 import { run } from "../src/cli.js";
+import { runCheck } from "../src/core/commands/check.js";
+import { renderJson, renderText } from "../src/core/report/index.js";
+import {
+  createFixtureRepo,
+  type FixtureRepo,
+  useCleanGitConfig,
+} from "./helpers/fixture-repo.ts";
+
+useCleanGitConfig();
 
 const manifest = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
 ) as { version: string };
 
-test("--version prints only the version from package.json", () => {
-  expect(run(["--version"])).toEqual({
+const USAGE = `Usage: kletus check [--json] [--base <ref>]
+       kletus --version
+`;
+
+const open: FixtureRepo[] = [];
+const folders: string[] = [];
+
+afterEach(() => {
+  for (const repo of open.splice(0)) repo.cleanup();
+  for (const folder of folders.splice(0)) {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+/**
+ * A copy of the fixture where main has the configuration and a branch named
+ * work has one more commit, which adds a file with that many lines.
+ */
+function createRepo(added: number): FixtureRepo {
+  const repo = createFixtureRepo("repo-ts");
+  open.push(repo);
+  repo.writeFile(
+    "kletus.json",
+    `${JSON.stringify({ branches: { production: "main" } })}\n`,
+  );
+  repo.commit("Add the configuration");
+  repo.git("switch", "--quiet", "--create", "work");
+  repo.writeFile(
+    "added.txt",
+    Array.from({ length: added }, (_, i) => `line ${String(i + 1)}\n`).join(""),
+  );
+  repo.commit("Add lines");
+  return repo;
+}
+
+test("--version prints only the version from package.json", async () => {
+  expect(await run(["--version"])).toEqual({
     exitCode: 0,
     stdout: `${manifest.version}\n`,
     stderr: "",
   });
 });
 
-test.each([[["--versoin"]], [[]], [["nada"]]])(
-  "%j is a usage error, with its own exit code",
-  (args) => {
-    expect(run(args)).toEqual({
-      exitCode: 3,
-      stdout: "",
-      stderr: "Usage: kletus --version\n",
-    });
-  },
-);
+test("check ends with 1 for a change over the limit and 0 for a small one", async () => {
+  const large = await run(["check", "--json"], { cwd: createRepo(601).dir });
+  const small = await run(["check", "--json"], { cwd: createRepo(5).dir });
+
+  expect(large.exitCode).toBe(1);
+  expect(small.exitCode).toBe(0);
+});
+
+test("check ends with 2 outside a repository, with the report on standard output", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "kletus-cli-"));
+  folders.push(cwd);
+
+  expect(await run(["check", "--json"], { cwd })).toEqual({
+    exitCode: 2,
+    stdout: renderJson(await runCheck({ cwd, base: null })),
+    stderr: "",
+  });
+});
+
+test("--json prints the report as JSON", async () => {
+  const cwd = createRepo(601).dir;
+
+  const result = await run(["check", "--json"], { cwd });
+
+  expect(result.stdout).toBe(renderJson(await runCheck({ cwd, base: null })));
+  expect(result.stderr).toBe("");
+});
+
+test("without --json, check prints the readable report", async () => {
+  const cwd = createRepo(601).dir;
+
+  const result = await run(["check"], { cwd });
+
+  expect(result.stdout).toBe(renderText(await runCheck({ cwd, base: null })));
+  expect(result.stdout.split("\n")[0]).toBe("kletus check: blocked");
+  expect(result.stderr).toBe("");
+});
+
+test("--base reaches the command", async () => {
+  const repo = createRepo(5);
+  const commit = repo.git("rev-parse", "main");
+
+  const result = await run(["check", "--json", "--base", commit], {
+    cwd: repo.dir,
+  });
+
+  expect(result.exitCode).toBe(0);
+  expect(JSON.parse(result.stdout)).toMatchObject({ base: { ref: commit } });
+});
+
+test("when --base is repeated, the last one counts", async () => {
+  const repo = createRepo(5);
+  const commit = repo.git("rev-parse", "main");
+
+  const result = await run(
+    ["check", "--json", "--base", "missing", "--base", commit],
+    { cwd: repo.dir },
+  );
+
+  expect(JSON.parse(result.stdout)).toMatchObject({ base: { ref: commit } });
+});
+
+test("without a folder, check runs in the current one", async () => {
+  const result = await run(["check", "--json"]);
+
+  expect(result.stdout).toBe(
+    renderJson(await runCheck({ cwd: process.cwd(), base: null })),
+  );
+});
+
+test.each([
+  [["check", "--jsno"]],
+  [["check", "--base"]],
+  [["check", "--base", ""]],
+  [["check", "extra"]],
+  [["chekc"]],
+  [["--json"]],
+  [["check", "--version"]],
+  [["--version", "check"]],
+  [[]],
+  [["--version", "--json"]],
+  [["--version", "--base", "main"]],
+  [["--versoin"]],
+])("%j is a usage error, with its own exit code", async (args) => {
+  expect(await run(args, { cwd: createRepo(5).dir })).toEqual({
+    exitCode: 3,
+    stdout: "",
+    stderr: USAGE,
+  });
+});
