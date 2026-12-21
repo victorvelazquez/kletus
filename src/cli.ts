@@ -1,12 +1,21 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
-import { EXIT } from "./core/report/index.js";
+import { parseArgs } from "node:util";
+import { runCheck } from "./core/commands/check.js";
+import { EXIT, exitCode, renderJson, renderText } from "./core/report/index.js";
 
 export interface CliResult {
   exitCode: number;
   stdout: string;
   stderr: string;
 }
+
+const USAGE = `Usage: kletus check [--json] [--base <ref>]
+       kletus --version
+`;
+
+type Command =
+  { name: "version" } | { name: "check"; json: boolean; base: string | null };
 
 // Read at run time, relative to this file, so package.json stays outside the
 // compilation root and the build emits dist/cli.js.
@@ -25,19 +34,67 @@ function readVersion(): string {
   return manifest.version;
 }
 
-export function run(args: readonly string[]): CliResult {
-  if (args.length === 1 && args[0] === "--version") {
-    return { exitCode: 0, stdout: `${readVersion()}\n`, stderr: "" };
+/** The command the arguments ask for, or null when they are not valid. */
+function readCommand(args: readonly string[]): Command | null {
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args: [...args],
+      options: {
+        version: { type: "boolean" },
+        json: { type: "boolean" },
+        base: { type: "string" },
+      },
+      strict: true,
+      allowPositionals: true,
+    });
+  } catch {
+    // An unknown option, or an option without its value.
+    return null;
   }
+  const { values, positionals } = parsed;
+
+  if (values.version === true) {
+    const alone =
+      positionals.length === 0 &&
+      values.json === undefined &&
+      values.base === undefined;
+    return alone ? { name: "version" } : null;
+  }
+  if (positionals.length !== 1 || positionals[0] !== "check") return null;
+  if (values.base === "") return null;
   return {
-    exitCode: EXIT.usage,
-    stdout: "",
-    stderr: "Usage: kletus --version\n",
+    name: "check",
+    json: values.json === true,
+    base: values.base ?? null,
+  };
+}
+
+export async function run(
+  args: readonly string[],
+  options: { cwd?: string } = {},
+): Promise<CliResult> {
+  const command = readCommand(args);
+  if (command === null) {
+    return { exitCode: EXIT.usage, stdout: "", stderr: USAGE };
+  }
+  if (command.name === "version") {
+    return { exitCode: EXIT.pass, stdout: `${readVersion()}\n`, stderr: "" };
+  }
+  // The report always goes to standard output, also when it is incomplete.
+  const report = await runCheck({
+    cwd: options.cwd ?? process.cwd(),
+    base: command.base,
+  });
+  return {
+    exitCode: exitCode(report),
+    stdout: command.json ? renderJson(report) : renderText(report),
+    stderr: "",
   };
 }
 
 if (import.meta.main) {
-  const result = run(process.argv.slice(2));
+  const result = await run(process.argv.slice(2));
   process.stdout.write(result.stdout);
   process.stderr.write(result.stderr);
   process.exitCode = result.exitCode;
