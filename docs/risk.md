@@ -1,0 +1,96 @@
+# The risk level
+
+Every change gets a risk level, from 0 to 3. The level decides which checks
+run: each check declares, for each level, whether it blocks, warns or does
+not run. `kletus check` computes the level on its own; `kletus risk` shows
+it and says why.
+
+The level comes from the files of the change. Whoever writes the change
+does not declare it and cannot lower it.
+
+## Usage
+
+    kletus risk [--json] [--base <ref>]
+
+| Option         | Effect                                                        |
+| -------------- | ------------------------------------------------------------- |
+| `--json`       | Prints the result as JSON instead of text                     |
+| `--base <ref>` | Compares against this branch or commit, not the declared base |
+
+The base branch, the change and the configuration are the ones
+[`check`](check.md) uses. `risk` runs no checks. It ends with code 0 when
+it computed the level, with 2 when it could not start and with 3 when an
+option or a command is misspelled.
+
+## Signals
+
+The level of a change is the highest level among the signals it raises.
+
+| Signal                  | Level | Raised when                                                                                   |
+| ----------------------- | ----- | --------------------------------------------------------------------------------------------- |
+| `empty-change`          | 0     | The change has no files                                                                       |
+| `docs-only`             | 0     | Every file is documentation                                                                   |
+| `code`                  | 1     | A file is not documentation                                                                   |
+| `change-too-large`      | 2     | A file is not documentation, and the change has more counted lines than `limits.changedLines` |
+| `declared-level-2`      | 2     | A file matches `risk.level2`                                                                  |
+| `dependency-change`     | 2     | A file matches `paths.manifests` or `paths.lockfiles`                                         |
+| `existing-test-changed` | 2     | A file that matches `paths.tests` was modified, renamed or deleted                            |
+| `unknown-file-type`     | 2     | A file is not documentation and matches no list of `paths`                                    |
+| `agent-instructions`    | 3     | A file is named `AGENTS.md`, in any folder                                                    |
+| `check-config`          | 3     | A file matches `paths.toolConfig`                                                             |
+| `ci-workflow`           | 3     | A file is under `.github/workflows/`                                                          |
+| `code-owners`           | 3     | A file is `CODEOWNERS`, `.github/CODEOWNERS` or `docs/CODEOWNERS`                             |
+| `declared-level-3`      | 3     | A file matches `risk.level3`                                                                  |
+| `gate-config`           | 3     | A file is `kletus.json`, at the root                                                          |
+| `migration`             | 3     | A file matches `paths.migrations`                                                             |
+
+A file is documentation when its name ends in `.md` or it matches
+`paths.docs`. Documentation can still raise a signal: a change to
+`AGENTS.md` is level 3.
+
+A renamed file counts under both of its names, the old one and the new
+one: moving a file out of a risk path does not lower the level of that
+change.
+
+The counted lines are the ones C09 counts. A change that only touches
+documentation stays at level 0 whatever its size, unless one of its files
+raises a signal.
+
+The lists of `paths` and of `risk` are read from the `kletus.json` of the
+base branch, like the rest of the configuration.
+
+## The result
+
+With `--json`, the result goes to standard output in this form:
+
+```json
+{
+  "schema": 1,
+  "command": "risk",
+  "error": null,
+  "base": {
+    "ref": "upstream/main",
+    "commit": "3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1",
+    "mergeBase": "3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1"
+  },
+  "config": "base",
+  "risk": {
+    "level": 2,
+    "signals": [
+      {
+        "name": "dependency-change",
+        "level": 2,
+        "files": [
+          "package-lock.json",
+          "package.json"
+        ]
+      }
+    ]
+  }
+}
+```
+
+`signals` lists the signals that decided the level, sorted by name, each
+with the files that raised it. `empty-change`, `docs-only`, `code` and
+`change-too-large` are about the whole change and list no files. When
+`risk` could not start, `error` says why and `risk` is `null`.

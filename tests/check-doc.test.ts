@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { CONFIG_KEYS } from "../src/core/config/index.js";
 import { EXIT, renderJson } from "../src/core/report/index.js";
-import { hasHeader, tables } from "./helpers/markdown.ts";
+import {
+  firstColumn,
+  longestJsonBlock,
+  rowsOf,
+  unquoted,
+} from "./helpers/markdown.ts";
 import { EXAMPLE_REPORT } from "./helpers/report-example.ts";
 
 const DOC = readFileSync(new URL("../docs/check.md", import.meta.url), "utf8");
@@ -11,27 +16,6 @@ const DOC = readFileSync(new URL("../docs/check.md", import.meta.url), "utf8");
 const OPTIONS = ["--json", "--base <ref>"];
 /** What the result column says for the exit code that has no report. */
 const NO_RESULT = "None";
-const JSON_BLOCK = /^```json\n([\s\S]*?)\n```$/gm;
-
-/** The rows of the only table of a text that has this header. */
-function rowsOf(text: string, header: string[]): string[][] {
-  const [found, ...others] = tables(text).filter((table) =>
-    hasHeader(table, header),
-  );
-  if (found === undefined || others.length > 0) {
-    throw new Error(`expected one table with ${header.join(", ")}`);
-  }
-  return found.rows;
-}
-
-/** The first cell of each row, without its backticks. */
-function firstColumn(rows: string[][]): string[] {
-  return rows.map((row) => unquoted(row[0] ?? ""));
-}
-
-function unquoted(cell: string): string {
-  return cell.replace(/^`(.*)`$/, "$1");
-}
 
 function byName(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -55,15 +39,6 @@ function documentedExits(text: string): [string, number][] {
 
 function documentedOptions(text: string): string[] {
   return firstColumn(rowsOf(text, ["Option", "Effect"]));
-}
-
-/** The longest `json` block of a text, without its fences. */
-function longestJsonBlock(text: string): string {
-  const blocks = [...text.matchAll(JSON_BLOCK)].map((match) => match[1] ?? "");
-  return blocks.reduce(
-    (longest, block) => (block.length > longest.length ? block : longest),
-    "",
-  );
 }
 
 test("the document names every configuration key and no other", () => {
