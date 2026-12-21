@@ -5,6 +5,7 @@ const FILE_URL = new URL("../../AGENTS.md", import.meta.url);
 
 const NEVER_MERGE = "Never merge a pull request.";
 const GUARDS_FOLDER = "`tests/guards/`";
+const CONFIG_FILE = "`kletus.json`";
 const MAX_LINES = 80;
 
 function lineCount(text: string): number {
@@ -21,6 +22,9 @@ function problems(text: string): string[] {
   if (!text.includes(GUARDS_FOLDER)) {
     found.push(`the protected path ${GUARDS_FOLDER} is missing`);
   }
+  if (!text.includes(CONFIG_FILE)) {
+    found.push(`the protected path ${CONFIG_FILE} is missing`);
+  }
   const count = lineCount(text);
   if (count > MAX_LINES) {
     found.push(
@@ -36,10 +40,11 @@ function sample(
   lines: number,
   sentence = NEVER_MERGE,
   folder = GUARDS_FOLDER,
+  config = CONFIG_FILE,
 ): string {
   return [
     sentence,
-    `Protected: ${folder}.`,
+    `Protected: ${folder} and ${config}.`,
     ...Array.from({ length: lines - 2 }, () => "A line."),
   ]
     .map((line) => `${line}\n`)
@@ -72,6 +77,15 @@ test.each(["tests/guards/", "`tests/`", ""])(
   (folder) => {
     expect(problems(sample(10, NEVER_MERGE, folder))).toEqual([
       "the protected path `tests/guards/` is missing",
+    ]);
+  },
+);
+
+test.each(["kletus.json", "`kletus`", ""])(
+  "the configuration file written as %j is reported",
+  (config) => {
+    expect(problems(sample(10, NEVER_MERGE, GUARDS_FOLDER, config))).toEqual([
+      "the protected path `kletus.json` is missing",
     ]);
   },
 );

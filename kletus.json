@@ -1,0 +1,4 @@
+{
+  "branches": { "production": "main" },
+  "paths": { "lockfiles": ["package-lock.json"] }
+}
