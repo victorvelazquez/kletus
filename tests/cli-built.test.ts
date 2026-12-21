@@ -59,6 +59,33 @@ test("the built command prints the same text and ends with the same code as run"
   }).toEqual(expected);
 });
 
+test("the built risk command prints the same text and ends with the same code as run", async () => {
+  const repo = createFixtureRepo("repo-ts");
+  open.push(repo);
+  repo.writeFile(
+    "kletus.json",
+    `${JSON.stringify({ branches: { production: "main" } })}\n`,
+  );
+  repo.commit("Add the configuration");
+  repo.git("switch", "--quiet", "--create", "work");
+  repo.writeFile("added.txt", "line\n");
+
+  const built = spawnSync(
+    process.execPath,
+    [join(projectRoot, "dist", "cli.js"), "risk", "--json"],
+    { cwd: repo.dir, encoding: "utf8" },
+  );
+  const expected = await run(["risk", "--json"], { cwd: repo.dir });
+
+  expect(expected.exitCode).toBe(0);
+  expect(expected.stdout).toContain('"command": "risk"');
+  expect({
+    exitCode: built.status,
+    stdout: built.stdout,
+    stderr: built.stderr,
+  }).toEqual(expected);
+});
+
 test("the built command writes a usage error to standard error", async () => {
   const built = spawnSync(
     process.execPath,

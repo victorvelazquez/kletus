@@ -2,7 +2,16 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { runCheck } from "./core/commands/check.js";
-import { EXIT, exitCode, renderJson, renderText } from "./core/report/index.js";
+import { runRisk } from "./core/commands/risk.js";
+import {
+  EXIT,
+  exitCode,
+  renderJson,
+  renderRiskJson,
+  renderRiskText,
+  renderText,
+  riskExitCode,
+} from "./core/report/index.js";
 
 export interface CliResult {
   exitCode: number;
@@ -11,11 +20,14 @@ export interface CliResult {
 }
 
 const USAGE = `Usage: kletus check [--json] [--base <ref>]
+       kletus risk [--json] [--base <ref>]
        kletus --version
 `;
 
 type Command =
-  { name: "version" } | { name: "check"; json: boolean; base: string | null };
+  | { name: "version" }
+  | { name: "check"; json: boolean; base: string | null }
+  | { name: "risk"; json: boolean; base: string | null };
 
 // Read at run time, relative to this file, so package.json stays outside the
 // compilation root and the build emits dist/cli.js.
@@ -61,10 +73,13 @@ function readCommand(args: readonly string[]): Command | null {
       values.base === undefined;
     return alone ? { name: "version" } : null;
   }
-  if (positionals.length !== 1 || positionals[0] !== "check") return null;
+  const [name] = positionals;
+  if (positionals.length !== 1 || (name !== "check" && name !== "risk")) {
+    return null;
+  }
   if (values.base === "") return null;
   return {
-    name: "check",
+    name,
     json: values.json === true,
     base: values.base ?? null,
   };
@@ -82,10 +97,16 @@ export async function run(
     return { exitCode: EXIT.pass, stdout: `${readVersion()}\n`, stderr: "" };
   }
   // The report always goes to standard output, also when it is incomplete.
-  const report = await runCheck({
-    cwd: options.cwd ?? process.cwd(),
-    base: command.base,
-  });
+  const where = { cwd: options.cwd ?? process.cwd(), base: command.base };
+  if (command.name === "risk") {
+    const result = await runRisk(where);
+    return {
+      exitCode: riskExitCode(result),
+      stdout: command.json ? renderRiskJson(result) : renderRiskText(result),
+      stderr: "",
+    };
+  }
+  const report = await runCheck(where);
   return {
     exitCode: exitCode(report),
     stdout: command.json ? renderJson(report) : renderText(report),
