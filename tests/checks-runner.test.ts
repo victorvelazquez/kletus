@@ -7,30 +7,22 @@ import {
   DEFAULT_TIMEOUT_MS,
   runChecks,
 } from "../src/core/checks/index.js";
+import { type Config, parseConfig } from "../src/core/config/index.js";
+
+function defaultConfig(): Config {
+  const result = parseConfig('{ "branches": { "production": "main" } }');
+  if (!result.ok) {
+    throw new Error("the configuration is not valid");
+  }
+  return result.config;
+}
 
 const COMMIT = "3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1";
 
 const CONTEXT: CheckContext = {
   root: "/repo",
   base: { ref: "main", commit: COMMIT, mergeBase: COMMIT },
-  config: {
-    branches: { production: "main", staging: null },
-    commands: {
-      format: null,
-      lint: null,
-      typecheck: null,
-      test: null,
-      build: null,
-    },
-    paths: {
-      tests: [],
-      manifests: [],
-      lockfiles: [],
-      generated: [],
-      tasks: [],
-    },
-    limits: { changedLines: 600 },
-  },
+  config: defaultConfig(),
   change: { files: [] },
 };
 

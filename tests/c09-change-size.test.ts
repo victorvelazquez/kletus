@@ -4,9 +4,10 @@ import {
   type CheckContext,
   type CheckOutcome,
   changeSize,
+  countedLines,
   runChecks,
 } from "../src/core/checks/index.js";
-import type { Config } from "../src/core/config/index.js";
+import { type Config, parseConfig } from "../src/core/config/index.js";
 import type { FileChange } from "../src/core/git/index.js";
 
 const COMMIT = "3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1";
@@ -15,23 +16,13 @@ function config(
   changedLines = 600,
   paths: Partial<Config["paths"]> = {},
 ): Config {
+  const result = parseConfig('{ "branches": { "production": "main" } }');
+  if (!result.ok) {
+    throw new Error("the configuration is not valid");
+  }
   return {
-    branches: { production: "main", staging: null },
-    commands: {
-      format: null,
-      lint: null,
-      typecheck: null,
-      test: null,
-      build: null,
-    },
-    paths: {
-      tests: [],
-      manifests: [],
-      lockfiles: [],
-      generated: [],
-      tasks: [],
-      ...paths,
-    },
+    ...result.config,
+    paths: { ...result.config.paths, ...paths },
     limits: { changedLines },
   };
 }
@@ -153,6 +144,12 @@ test.each(["tests", "lockfiles", "generated"] as const)(
     expect(run(files, config(9, paths))).toEqual(tooLarge(10, 9));
   },
 );
+
+test("countedLines gives the count C09 compares with the limit", () => {
+  const files = [file("src/add.ts", 10), file("package-lock.json", 5000)];
+
+  expect(countedLines({ files }, config(600, GROUPS))).toBe(10);
+});
 
 test("a manifest counts", () => {
   const paths = { manifests: ["package.json"] };

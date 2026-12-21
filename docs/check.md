@@ -43,11 +43,18 @@ that names the key.
 | `paths.lockfiles`     | List of patterns                | Empty        | The lockfiles                                                              |
 | `paths.generated`     | List of patterns                | Empty        | The files a program generates                                              |
 | `paths.tasks`         | List of patterns                | Empty        | The task descriptions                                                      |
+| `paths.docs`          | List of patterns                | Empty        | Documentation files, besides the ones whose name ends in `.md`             |
+| `paths.source`        | List of patterns                | Empty        | The source files                                                           |
+| `paths.migrations`    | List of patterns                | Empty        | The database migrations and schemas                                        |
+| `paths.toolConfig`    | List of patterns                | Empty        | The files that configure the lint, the types and the tests                 |
 | `limits.changedLines` | Whole number, greater than zero | 600          | The most lines a change may add and remove                                 |
+| `risk.level2`         | List of patterns                | Empty        | The paths where a change is risk level 2                                   |
+| `risk.level3`         | List of patterns                | Empty        | The paths where a change is risk level 3                                   |
 
 `branches.staging` cannot name the same branch as `branches.production`. A
 command is a list, such as `["npm", "run", "lint"]`, and runs without a
-shell. No check uses the commands yet.
+shell. No check uses the commands yet. Nothing reads the last four lists
+of paths or the two lists of risk yet: they are for the risk level.
 
 The smallest valid file:
 

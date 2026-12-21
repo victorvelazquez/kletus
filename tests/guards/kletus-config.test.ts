@@ -22,8 +22,13 @@ test("the configuration of this repository is valid and is the expected one", ()
         lockfiles: ["package-lock.json"],
         generated: [],
         tasks: [],
+        docs: [],
+        source: [],
+        migrations: [],
+        toolConfig: [],
       },
       limits: { changedLines: 600 },
+      risk: { level2: [], level3: [] },
     },
   });
 });

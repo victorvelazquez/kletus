@@ -4,13 +4,22 @@ export const CONFIG_FILE = "kletus.json";
 
 export type CommandName = "format" | "lint" | "typecheck" | "test" | "build";
 export type PathGroup =
-  "tests" | "manifests" | "lockfiles" | "generated" | "tasks";
+  | "tests"
+  | "manifests"
+  | "lockfiles"
+  | "generated"
+  | "tasks"
+  | "docs"
+  | "source"
+  | "migrations"
+  | "toolConfig";
 
 export interface Config {
   branches: { production: string; staging: string | null };
   commands: Record<CommandName, string[] | null>;
   paths: Record<PathGroup, string[]>;
   limits: { changedLines: number };
+  risk: { level2: string[]; level3: string[] };
 }
 
 export interface ConfigProblem {
@@ -119,8 +128,13 @@ const SCHEMA: Record<string, Record<string, KeySpec>> = {
     lockfiles: PATTERNS,
     generated: PATTERNS,
     tasks: PATTERNS,
+    docs: PATTERNS,
+    source: PATTERNS,
+    migrations: PATTERNS,
+    toolConfig: PATTERNS,
   },
   limits: { changedLines: CHANGED_LINES },
+  risk: { level2: PATTERNS, level3: PATTERNS },
 };
 
 /** Every key of the schema, dotted. */
