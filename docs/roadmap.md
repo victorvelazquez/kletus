@@ -53,7 +53,7 @@ to E3) and metrics (M1 to M7) are defined in the
 | T1.9 | C04 lint and banned patterns, C05 types, C06 affected tests | pending |
 | T1.10 | C07 weakened tests | pending |
 | T1.11 | C08 exceptions without a justification | pending |
-| T1.12 | C03 linked task and C09 change size | pending |
+| T1.12 | C03 linked task and C09 change size | partial |
 | T1.13 | C10 new dependencies | pending |
 | T1.14 | NestJS, React and Prisma profiles | pending |
 | T1.15 | The `check` command | pending |
