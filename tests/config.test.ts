@@ -122,6 +122,20 @@ test("each bad item of a list is a problem with the key of the list", () => {
   ]);
 });
 
+test("a related tests command that breaks two rules gets both problems", () => {
+  const value = withSection("commands", {
+    testRelated: ["{files}", "{files}", ""],
+  });
+
+  expect(problemsOf(value)).toEqual([
+    { key: "commands.testRelated", message: COMMAND_ITEM },
+    {
+      key: "commands.testRelated",
+      message: 'must have at most one "{files}" item',
+    },
+  ]);
+});
+
 test("the two branches cannot be the same", () => {
   const value = { branches: { production: "main", staging: "main" } };
 
