@@ -67,6 +67,14 @@ test.each([
   ["commands.lint", '{ "lint": null }', COMMAND],
   ["commands.lint", '{ "lint": ["npm", ""] }', COMMAND_ITEM],
   ["commands.lint", '{ "lint": ["npm", 1] }', COMMAND_ITEM],
+  ["commands.testRelated", '{ "testRelated": [] }', COMMAND],
+  ["commands.testRelated", '{ "testRelated": "runner related" }', COMMAND],
+  ["commands.testRelated", '{ "testRelated": ["runner", ""] }', COMMAND_ITEM],
+  [
+    "commands.testRelated",
+    '{ "testRelated": ["runner", "{files}", "{files}"] }',
+    'must have at most one "{files}" item',
+  ],
   ["paths.tests", '{ "tests": "tests/**" }', PATTERNS],
   ["paths.tests", '{ "tests": [1] }', PATTERNS],
   ["paths.tests", '{ "tests": ["**.ts"] }', "has an invalid pattern: **.ts"],
@@ -134,6 +142,7 @@ test("the list of keys is the one of the schema", () => {
     "commands.typecheck",
     "commands.test",
     "commands.build",
+    "commands.testRelated",
     "paths.tests",
     "paths.manifests",
     "paths.lockfiles",
@@ -193,6 +202,7 @@ const MINIMAL_CONFIG = {
     typecheck: null,
     test: null,
     build: null,
+    testRelated: null,
   },
   paths: {
     tests: [],
@@ -231,6 +241,22 @@ test("a byte order mark at the start changes nothing", () => {
   expect(parseConfig(`\uFEFF${MINIMAL}`)).toEqual({
     ok: true,
     config: MINIMAL_CONFIG,
+  });
+});
+
+test.each([
+  [["runner", "related", "{files}"]],
+  [["runner", "affected"]],
+  [["runner", "--files={files}", "--also={files}"]],
+])("the related tests command %j is valid", (testRelated) => {
+  const value = withSection("commands", { testRelated });
+
+  expect(parseConfig(JSON.stringify(value))).toEqual({
+    ok: true,
+    config: {
+      ...MINIMAL_CONFIG,
+      commands: { ...MINIMAL_CONFIG.commands, testRelated },
+    },
   });
 });
 
@@ -284,6 +310,7 @@ test("the complete example is valid", () => {
         typecheck: null,
         test: ["npm", "test"],
         build: null,
+        testRelated: null,
       },
       paths: {
         tests: ["tests/**", "**/*.test.ts"],

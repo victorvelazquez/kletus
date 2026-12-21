@@ -15,6 +15,7 @@ test("the configuration of this repository is valid and is the expected one", ()
         typecheck: null,
         test: null,
         build: null,
+        testRelated: null,
       },
       paths: {
         tests: [],

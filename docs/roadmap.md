@@ -48,7 +48,7 @@ to E3) and metrics (M1 to M7) are defined in the
 | T1.4 | JSON and human-readable output, with exit codes | done    |
 | T1.5 | Risk engine driven by signals and paths, and the `risk` command | done    |
 | T1.6 | Generic adapter and a documented adapter contract | done    |
-| T1.7 | TypeScript adapter: commands, test detection and affected tests | pending |
+| T1.7 | TypeScript adapter: commands, test detection and affected tests | partial |
 | T1.8 | C01 secrets and C02 formatting | pending |
 | T1.9 | C04 lint and banned patterns, C05 types, C06 affected tests | pending |
 | T1.10 | C07 weakened tests | pending |
