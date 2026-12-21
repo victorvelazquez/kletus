@@ -113,7 +113,8 @@ alone is level 0 and code is level 1. The paths the repository declares in
 `risk.level2` and `risk.level3` raise it, and so do a changed dependency,
 a changed test, a migration, the files that configure the checks, a file
 that no list of `paths` names and a change over the size limit. The report
-shows the level and the signals that decided it.
+shows the level and the signals that decided it. [The risk level](risk.md)
+lists every signal.
 
 ## C09, the size of the change
 
