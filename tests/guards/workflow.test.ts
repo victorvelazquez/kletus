@@ -33,6 +33,10 @@ function load(): Workflow {
 
 const PINNED_TO_COMMIT = /@[0-9a-f]{40}$/;
 
+// The one job `ci` does not wait for. It may only run on macOS, so that
+// nothing else stops being required by moving into it.
+const NOT_REQUIRED = "verify-macos";
+
 function problems(workflow: Workflow): string[] {
   const found: string[] = [];
   const jobs = Object.entries(workflow.jobs);
@@ -85,9 +89,21 @@ function problems(workflow: Workflow): string[] {
 
   const needs = ci.needs ?? [];
   for (const [id] of jobs) {
-    if (id !== "ci" && !needs.includes(id)) {
+    if (id !== "ci" && id !== NOT_REQUIRED && !needs.includes(id)) {
       found.push(`ci does not depend on ${id}`);
     }
+  }
+
+  if (needs.includes(NOT_REQUIRED)) {
+    found.push(`ci waits for ${NOT_REQUIRED}`);
+  }
+  const notRequired = workflow.jobs[NOT_REQUIRED];
+  if (
+    notRequired !== undefined &&
+    (notRequired["runs-on"]?.startsWith("macos-") !== true ||
+      notRequired.strategy !== undefined)
+  ) {
+    found.push(`${NOT_REQUIRED} does not run only on macOS`);
   }
 
   // Each result has to reach a step through an environment variable, and
@@ -174,6 +190,39 @@ test.each<[string, (workflow: Workflow) => void, string]>([
       workflow.jobs.extra = { "runs-on": "ubuntu-26.04", steps: [] };
     },
     "ci does not depend on extra",
+  ],
+  [
+    "ci waiting for the macOS job",
+    (workflow) => {
+      workflow.jobs.ci?.needs?.push("verify-macos");
+    },
+    "ci waits for verify-macos",
+  ],
+  [
+    "the job that is not required running on another system",
+    (workflow) => {
+      const job = workflow.jobs["verify-macos"];
+      if (job !== undefined) job["runs-on"] = "ubuntu-26.04";
+    },
+    "verify-macos does not run only on macOS",
+  ],
+  [
+    "the job that is not required with a matrix",
+    (workflow) => {
+      const job = workflow.jobs["verify-macos"];
+      if (job !== undefined) {
+        job.strategy = { matrix: { os: ["macos-26", "ubuntu-26.04"] } };
+      }
+    },
+    "verify-macos does not run only on macOS",
+  ],
+  [
+    "the Linux job that ci ignores",
+    (workflow) => {
+      const ci = workflow.jobs.ci;
+      if (ci !== undefined) ci.needs = ["secrets", "deps"];
+    },
+    "ci does not depend on verify",
   ],
   [
     "pull_request_target",
