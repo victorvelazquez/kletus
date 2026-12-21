@@ -56,7 +56,7 @@ to E3) and metrics (M1 to M7) are defined in the
 | T1.12 | C03 linked task and C09 change size | partial |
 | T1.13 | C10 new dependencies | pending |
 | T1.14 | NestJS, React and Prisma profiles | pending |
-| T1.15 | The `check` command | pending |
+| T1.15 | The `check` command | partial |
 | T1.16 | Check for the commit message and the branch name | pending |
 
 ## Observe stage
