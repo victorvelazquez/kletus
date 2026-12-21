@@ -3,9 +3,12 @@
 # Rules this file keeps, checked by tests/guards/workflow.test.ts:
 # - every action is pinned to a full commit ID;
 # - the token is read-only;
-# - the `ci` job always runs and fails unless every other job succeeded.
-#   It is the only required check, so jobs can change without touching the
-#   branch rule. A skipped required check would count as passed.
+# - the `ci` job always runs and fails unless every job it waits for
+#   succeeded. It is the only required check, so jobs can change without
+#   touching the branch rule. A skipped required check would count as passed.
+# - `ci` waits for every job but `verify-macos`: GitHub may take longer to
+#   hand out a macOS runner than the job takes to run, or cancel the job
+#   without running it. Its result still shows in the pull request.
 name: CI
 
 on:
@@ -22,12 +25,24 @@ concurrency:
 
 jobs:
   verify:
-    name: verify (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26, ubuntu-26.04]
-    runs-on: ${{ matrix.os }}
+    name: verify (ubuntu-26.04)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run check
+
+  # Not required: `ci` does not wait for it. The steps are those of `verify`.
+  verify-macos:
+    name: verify (macos-26)
+    runs-on: macos-26
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
