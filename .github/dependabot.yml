@@ -1,0 +1,37 @@
+# Keeps the pinned versions moving. Nothing else updates the exact versions
+# of package.json or the commit IDs of the actions in the workflows.
+#
+# - One pull request a week for each ecosystem, so the updates arrive
+#   together and are reviewed together.
+# - A version must be 7 days old before it is proposed: a release that turns
+#   out to be malicious is usually withdrawn sooner than that. This wait does
+#   not apply to security updates.
+# - The titles follow the convention of the repository: `build(deps): ...`
+#   for npm and `ci(deps): ...` for the actions.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      npm:
+        patterns: ["*"]
+    commit-message:
+      prefix: build
+      include: scope
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+      include: scope
