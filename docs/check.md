@@ -29,29 +29,30 @@ A repository declares how it is judged in `kletus.json`, at its root. The
 file is JSON and it is strict: a key that is not in this table is an error
 that names the key.
 
-| Key                   | Value                                   | Default      | Meaning                                                                    |
-| --------------------- | --------------------------------------- | ------------ | -------------------------------------------------------------------------- |
-| `branches.production` | Branch name                             | Required     | The branch that goes to production                                         |
-| `branches.staging`    | Branch name                             | None         | The branch where tasks are merged first, in a repository with two branches |
-| `commands.format`     | List of strings, at least one           | Not declared | The program that checks the formatting, and its arguments                  |
-| `commands.lint`       | List of strings, at least one           | Not declared | The program that runs the lint, and its arguments                          |
-| `commands.typecheck`  | List of strings, at least one           | Not declared | The program that checks the types, and its arguments                       |
-| `commands.test`       | List of strings, at least one           | Not declared | The program that runs the tests, and its arguments                         |
-| `commands.build`      | List of strings, at least one           | Not declared | The program that builds the project, and its arguments                     |
-| `paths.tests`         | List of patterns                        | Empty        | The test files                                                             |
-| `paths.manifests`     | List of patterns                        | Empty        | The files that declare dependencies                                        |
-| `paths.lockfiles`     | List of patterns                        | Empty        | The lockfiles                                                              |
-| `paths.generated`     | List of patterns                        | Empty        | The files a program generates                                              |
-| `paths.tasks`         | List of patterns                        | Empty        | The task descriptions                                                      |
-| `paths.docs`          | List of patterns                        | Empty        | Documentation files, besides the ones whose name ends in `.md`             |
-| `paths.source`        | List of patterns                        | Empty        | The source files                                                           |
-| `paths.migrations`    | List of patterns                        | Empty        | The database migrations and schemas                                        |
-| `paths.toolConfig`    | List of patterns                        | Empty        | The files that configure the lint, the types and the tests                 |
-| `limits.changedLines` | Whole number, greater than zero         | 600          | The most lines a change may add and remove                                 |
-| `risk.level2`         | List of patterns                        | Empty        | The paths where a change is risk level 2                                   |
-| `risk.level3`         | List of patterns                        | Empty        | The paths where a change is risk level 3                                   |
-| `adapter`             | Name of an adapter                      | `generic`    | The adapter of the language of the repository                              |
-| `profiles`            | Object: folder to list of profile names | Empty        | The profiles of the frameworks each folder uses                            |
+| Key                    | Value                                   | Default      | Meaning                                                                                                                                       |
+| ---------------------- | --------------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `branches.production`  | Branch name                             | Required     | The branch that goes to production                                                                                                            |
+| `branches.staging`     | Branch name                             | None         | The branch where tasks are merged first, in a repository with two branches                                                                    |
+| `commands.format`      | List of strings, at least one           | Not declared | The program that checks the formatting, and its arguments                                                                                     |
+| `commands.lint`        | List of strings, at least one           | Not declared | The program that runs the lint, and its arguments                                                                                             |
+| `commands.typecheck`   | List of strings, at least one           | Not declared | The program that checks the types, and its arguments                                                                                          |
+| `commands.test`        | List of strings, at least one           | Not declared | The program that runs the tests, and its arguments                                                                                            |
+| `commands.build`       | List of strings, at least one           | Not declared | The program that builds the project, and its arguments                                                                                        |
+| `commands.testRelated` | List of strings, at least one           | Not declared | The program that runs the tests related to the changed files, and its arguments. An item that is exactly `{files}` is replaced by those files |
+| `paths.tests`          | List of patterns                        | Empty        | The test files                                                                                                                                |
+| `paths.manifests`      | List of patterns                        | Empty        | The files that declare dependencies                                                                                                           |
+| `paths.lockfiles`      | List of patterns                        | Empty        | The lockfiles                                                                                                                                 |
+| `paths.generated`      | List of patterns                        | Empty        | The files a program generates                                                                                                                 |
+| `paths.tasks`          | List of patterns                        | Empty        | The task descriptions                                                                                                                         |
+| `paths.docs`           | List of patterns                        | Empty        | Documentation files, besides the ones whose name ends in `.md`                                                                                |
+| `paths.source`         | List of patterns                        | Empty        | The source files                                                                                                                              |
+| `paths.migrations`     | List of patterns                        | Empty        | The database migrations and schemas                                                                                                           |
+| `paths.toolConfig`     | List of patterns                        | Empty        | The files that configure the lint, the types and the tests                                                                                    |
+| `limits.changedLines`  | Whole number, greater than zero         | 600          | The most lines a change may add and remove                                                                                                    |
+| `risk.level2`          | List of patterns                        | Empty        | The paths where a change is risk level 2                                                                                                      |
+| `risk.level3`          | List of patterns                        | Empty        | The paths where a change is risk level 3                                                                                                      |
+| `adapter`              | Name of an adapter                      | `generic`    | The adapter of the language of the repository                                                                                                 |
+| `profiles`             | Object: folder to list of profile names | Empty        | The profiles of the frameworks each folder uses                                                                                               |
 
 `branches.staging` cannot name the same branch as `branches.production`. A
 command is a list, such as `["npm", "run", "lint"]`, and runs without a

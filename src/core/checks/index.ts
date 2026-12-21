@@ -9,6 +9,8 @@ export type {
   Finding,
   Level,
 } from "./contract.js";
+export { relatedTests } from "./related-tests.js";
+export type { RelatedTests } from "./related-tests.js";
 export { DEFAULT_TIMEOUT_MS, runChecks } from "./runner.js";
 
 import { changeSize, countedLines } from "./c09-change-size.js";

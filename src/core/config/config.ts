@@ -5,7 +5,8 @@ export const CONFIG_FILE = "kletus.json";
 /** The adapter that adds nothing. It always exists. */
 export const GENERIC_ADAPTER = "generic";
 
-export type CommandName = "format" | "lint" | "typecheck" | "test" | "build";
+export type CommandName =
+  "format" | "lint" | "typecheck" | "test" | "build" | "testRelated";
 export type PathGroup =
   | "tests"
   | "manifests"
@@ -97,6 +98,20 @@ const COMMAND: KeySpec = {
   },
 };
 
+// The item of the related tests command that stands for the files of a change.
+const FILES = "{files}";
+
+const RELATED_COMMAND: KeySpec = {
+  ...COMMAND,
+  problems: (value) => {
+    const problems = COMMAND.problems(value);
+    const places = (asList(value) ?? []).filter((item) => item === FILES);
+    return places.length > 1
+      ? [...problems, `must have at most one "${FILES}" item`]
+      : problems;
+  },
+};
+
 const PATTERNS: KeySpec = {
   required: false,
   fallback: () => [],
@@ -133,6 +148,7 @@ const SCHEMA: Record<string, Record<string, KeySpec>> = {
     typecheck: COMMAND,
     test: COMMAND,
     build: COMMAND,
+    testRelated: RELATED_COMMAND,
   },
   paths: {
     tests: PATTERNS,

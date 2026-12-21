@@ -70,6 +70,7 @@ test("a declared command wins over the one of the adapter", () => {
     typecheck: null,
     test: ["fake", "test"],
     build: null,
+    testRelated: null,
   });
 });
 
