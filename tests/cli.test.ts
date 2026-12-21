@@ -14,10 +14,13 @@ test("--version prints only the version from package.json", () => {
   });
 });
 
-test("any other invocation fails with a usage message", () => {
-  const result = run([]);
-
-  expect(result.exitCode).toBe(1);
-  expect(result.stdout).toBe("");
-  expect(result.stderr).toContain("Usage");
-});
+test.each([[["--versoin"]], [[]], [["nada"]]])(
+  "%j is a usage error, with its own exit code",
+  (args) => {
+    expect(run(args)).toEqual({
+      exitCode: 3,
+      stdout: "",
+      stderr: "Usage: kletus --version\n",
+    });
+  },
+);

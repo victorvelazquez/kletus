@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
+import { EXIT } from "./core/report/index.js";
 
 export interface CliResult {
   exitCode: number;
@@ -28,7 +29,11 @@ export function run(args: readonly string[]): CliResult {
   if (args.length === 1 && args[0] === "--version") {
     return { exitCode: 0, stdout: `${readVersion()}\n`, stderr: "" };
   }
-  return { exitCode: 1, stdout: "", stderr: "Usage: kletus --version\n" };
+  return {
+    exitCode: EXIT.usage,
+    stdout: "",
+    stderr: "Usage: kletus --version\n",
+  };
 }
 
 if (import.meta.main) {
