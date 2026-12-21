@@ -24,6 +24,8 @@ test.each([
   ["commands.tests", withSection("commands", { tests: ["npm", "test"] })],
   ["paths.test", withSection("paths", { test: [] })],
   ["branches.main", { branches: { production: "main", main: "main" } }],
+  ["risk.level4", withSection("risk", { level4: [] })],
+  ["risk.nivel3", withSection("risk", { nivel3: [] })],
 ])("the unknown key %s is named", (key, value) => {
   expect(problemsOf(value)).toEqual([{ key, message: "unknown key" }]);
 });
@@ -68,6 +70,15 @@ test.each([
   ["paths.tests", '{ "tests": "tests/**" }', PATTERNS],
   ["paths.tests", '{ "tests": [1] }', PATTERNS],
   ["paths.tests", '{ "tests": ["**.ts"] }', "has an invalid pattern: **.ts"],
+  ["paths.toolConfig", '{ "toolConfig": "tsconfig.json" }', PATTERNS],
+  [
+    "paths.toolConfig",
+    '{ "toolConfig": ["a**"] }',
+    "has an invalid pattern: a**",
+  ],
+  ["risk.level3", '{ "level3": "deploy/**" }', PATTERNS],
+  ["risk.level3", '{ "level3": ["a**"] }', "has an invalid pattern: a**"],
+  ["risk", '"deploy/**"', OBJECT],
   ["branches.production", '{ "production": "" }', BRANCH],
   ["branches.production", '{ "production": "my branch" }', BRANCH],
   ["branches.production", '{ "production": "-main" }', BRANCH],
@@ -128,7 +139,13 @@ test("the list of keys is the one of the schema", () => {
     "paths.lockfiles",
     "paths.generated",
     "paths.tasks",
+    "paths.docs",
+    "paths.source",
+    "paths.migrations",
+    "paths.toolConfig",
     "limits.changedLines",
+    "risk.level2",
+    "risk.level3",
   ]);
 });
 
@@ -175,8 +192,19 @@ const MINIMAL_CONFIG = {
     test: null,
     build: null,
   },
-  paths: { tests: [], manifests: [], lockfiles: [], generated: [], tasks: [] },
+  paths: {
+    tests: [],
+    manifests: [],
+    lockfiles: [],
+    generated: [],
+    tasks: [],
+    docs: [],
+    source: [],
+    migrations: [],
+    toolConfig: [],
+  },
   limits: { changedLines: 600 },
+  risk: { level2: [], level3: [] },
 };
 
 test("the smallest file comes out with its default values", () => {
@@ -199,6 +227,28 @@ test("a byte order mark at the start changes nothing", () => {
   expect(parseConfig(`\uFEFF${MINIMAL}`)).toEqual({
     ok: true,
     config: MINIMAL_CONFIG,
+  });
+});
+
+test("the risk paths and the four newer path groups come out as declared", () => {
+  const value = {
+    branches: { production: "main" },
+    paths: {
+      docs: ["**/*.txt"],
+      source: ["src/**"],
+      migrations: ["db/**"],
+      toolConfig: ["tsconfig.json"],
+    },
+    risk: { level2: ["packages/shared/**"], level3: ["deploy/**"] },
+  };
+
+  expect(parseConfig(JSON.stringify(value))).toEqual({
+    ok: true,
+    config: {
+      ...MINIMAL_CONFIG,
+      paths: { ...MINIMAL_CONFIG.paths, ...value.paths },
+      risk: value.risk,
+    },
   });
 });
 
@@ -237,8 +287,13 @@ test("the complete example is valid", () => {
         lockfiles: ["package-lock.json"],
         generated: ["dist/**"],
         tasks: ["docs/tasks/**"],
+        docs: [],
+        source: [],
+        migrations: [],
+        toolConfig: [],
       },
       limits: { changedLines: 600 },
+      risk: { level2: [], level3: [] },
     },
   });
 });

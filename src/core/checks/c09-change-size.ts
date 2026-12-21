@@ -3,6 +3,7 @@
 
 import type { Config, PathGroup } from "../config/index.js";
 import { groupsOf } from "../git/index.js";
+import type { Change } from "../git/index.js";
 import type { Check } from "./contract.js";
 
 /** The groups whose files never count. */
@@ -15,15 +16,20 @@ function counts(path: string, config: Config): boolean {
   return !(groups.includes("tasks") && path.endsWith(".md"));
 }
 
+/** The lines a change adds and removes in the files that count. */
+export function countedLines(change: Change, config: Config): number {
+  return change.files
+    .filter((file) => counts(file.path, config))
+    .reduce((sum, file) => sum + file.added.length + file.deleted, 0);
+}
+
 export const changeSize: Check = {
   id: "C09",
   name: "change-size",
   effects: [null, "block", "block", "block"],
   run({ change, config }) {
     const limit = config.limits.changedLines;
-    const lines = change.files
-      .filter((file) => counts(file.path, config))
-      .reduce((sum, file) => sum + file.added.length + file.deleted, 0);
+    const lines = countedLines(change, config);
     if (lines <= limit) return { status: "pass" };
     return {
       status: "fail",
