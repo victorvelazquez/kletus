@@ -20,10 +20,12 @@ import { createSecrets, secrets } from "./c01-secrets.js";
 import { format } from "./c02-format.js";
 import { lint } from "./c04-lint.js";
 import { types } from "./c05-types.js";
+import { affectedTests } from "./c06-affected-tests.js";
 import { changeSize, countedLines } from "./c09-change-size.js";
 import type { Check } from "./contract.js";
 
 export {
+  affectedTests,
   changeSize,
   countedLines,
   createSecrets,
@@ -39,5 +41,6 @@ export const CHECKS: readonly Check[] = [
   format,
   lint,
   types,
+  affectedTests,
   changeSize,
 ];

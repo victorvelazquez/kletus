@@ -186,6 +186,24 @@ ban is a rule of its own lint. The lint reads the whole file, so it also
 catches what a change leaves behind by deleting lines, such as an empty
 block.
 
+## C06, the affected tests
+
+C06 runs the tests the change can break. When every file of the change is
+documentation, or is source or a test and in no other list of `paths`, and
+none of the source or test files was deleted or renamed, it runs
+`commands.testRelated` with the source and test files of the change in place
+of `{files}`. A path that starts with `-` is passed with `./` in front, so
+that the test runner does not read it as an option. With no file to pass
+there is nothing to run, and the check passes.
+
+In any other case it runs `commands.test`, the whole suite: a manifest, a
+lockfile, the configuration of a tool or a deleted file can break a test
+that no changed file points to. The same happens when `testRelated` is not
+declared, and when the files do not fit in one command line.
+
+C06 blocks when the command ends with a code other than 0. It runs at
+levels 1 to 3, with a time limit of five minutes.
+
 ## C09, the size of the change
 
 C09 blocks a change that adds and removes more lines than

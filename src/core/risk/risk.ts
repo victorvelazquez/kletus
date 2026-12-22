@@ -6,7 +6,7 @@ import { countedLines } from "../checks/index.js";
 import type { Level } from "../checks/index.js";
 import { CONFIG_FILE } from "../config/index.js";
 import type { Config } from "../config/index.js";
-import { groupsOf } from "../git/index.js";
+import { groupsOf, isDocumentation } from "../git/index.js";
 import type { Change, FileChange } from "../git/index.js";
 import { matches } from "../glob.js";
 
@@ -60,7 +60,6 @@ export const SIGNALS: Readonly<Record<SignalName, Level>> = {
 };
 
 // The paths that mean the same in every repository.
-const DOCS = "**/*.md";
 const AGENT_INSTRUCTIONS = "**/AGENTS.md";
 const CI_WORKFLOWS = ".github/workflows/**";
 const CODE_OWNERS = ["CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS"];
@@ -76,7 +75,7 @@ function assessPath(
   config: Config,
 ): { docs: boolean; names: SignalName[] } {
   const groups = groupsOf(path, config.paths);
-  const docs = matches(path, DOCS) || groups.includes("docs");
+  const docs = isDocumentation(path, config.paths);
   const signals: [SignalName, boolean][] = [
     ["declared-level-2", matchesAny(path, config.risk.level2)],
     [

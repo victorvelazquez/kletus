@@ -3,6 +3,7 @@ import {
   type Change,
   type FileChange,
   groupsOf,
+  isDocumentation,
   touched,
 } from "../src/core/git/index.js";
 
@@ -71,6 +72,19 @@ test("a renamed file is classified by its new path", () => {
   expect(groupsOf(renamed.path, groups)).toEqual(["tests"]);
   expect(touched({ files: [renamed] }, groups.tests)).toEqual([renamed]);
   expect(touched({ files: [renamed] }, groups.source)).toEqual([]);
+});
+
+test("documentation is a Markdown file or a file of paths.docs", () => {
+  const paths = { docs: ["**/*.txt", "LICENSE"] };
+
+  for (const path of ["a.md", "docs/deep/a.md", "docs/a.txt", "LICENSE"]) {
+    expect(isDocumentation(path, paths)).toBe(true);
+  }
+  for (const path of ["a.ts", "a.mdx", "md", "docs/LICENSE", "a.txt.ts"]) {
+    expect(isDocumentation(path, paths)).toBe(false);
+  }
+  expect(isDocumentation("a.md", { docs: [] })).toBe(true);
+  expect(isDocumentation("a.txt", { docs: [] })).toBe(false);
 });
 
 test("an invalid pattern throws", () => {
