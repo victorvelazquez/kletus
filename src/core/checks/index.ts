@@ -31,6 +31,7 @@ import { lint } from "./c04-lint.js";
 import { types } from "./c05-types.js";
 import { affectedTests } from "./c06-affected-tests.js";
 import { createWeakenedTests, weakenedTests } from "./c07-weakened-tests.js";
+import { createExceptions, exceptions } from "./c08-exceptions.js";
 import { changeSize, countedLines } from "./c09-change-size.js";
 import type { Check } from "./contract.js";
 
@@ -38,8 +39,10 @@ export {
   affectedTests,
   changeSize,
   countedLines,
+  createExceptions,
   createSecrets,
   createWeakenedTests,
+  exceptions,
   format,
   lint,
   secrets,
@@ -55,5 +58,6 @@ export const CHECKS: readonly Check[] = [
   types,
   affectedTests,
   weakenedTests,
+  exceptions,
   changeSize,
 ];
