@@ -281,6 +281,16 @@ C09 runs at levels 1 to 3. A change that only touches documentation is
 level 0, unless one of its files raises a signal, and C09 does not run on a
 level 0 change.
 
+## C26, the commit message
+
+C26 reads the commits the change adds to the base branch and blocks the
+change when the subject of one of them is not `type(scope): result`.
+The type is one of `feat`, `fix`, `docs`, `test`, `build`, `ci`, `chore`
+and `refactor`; the scope has no spaces and no parentheses; and one space
+follows the colon. The rule is `commit-message-format`, with one finding
+for each commit. A merge commit is not read, and what is not committed
+yet has no message to judge. C26 runs at every level.
+
 ## The report
 
 With `--json`, the report goes to standard output in this form:

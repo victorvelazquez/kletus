@@ -35,11 +35,13 @@ import { affectedTests } from "./c06-affected-tests.js";
 import { createWeakenedTests, weakenedTests } from "./c07-weakened-tests.js";
 import { createExceptions, exceptions } from "./c08-exceptions.js";
 import { changeSize, countedLines } from "./c09-change-size.js";
+import { commitMessage, TYPES } from "./c26-commit-message.js";
 import type { Check } from "./contract.js";
 
 export {
   affectedTests,
   changeSize,
+  commitMessage,
   countedLines,
   createExceptions,
   createSecrets,
@@ -50,6 +52,7 @@ export {
   lint,
   secrets,
   types,
+  TYPES,
   weakenedTests,
 };
 
@@ -64,4 +67,5 @@ export const CHECKS: readonly Check[] = [
   weakenedTests,
   exceptions,
   changeSize,
+  commitMessage,
 ];
