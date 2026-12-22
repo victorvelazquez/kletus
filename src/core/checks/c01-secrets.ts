@@ -1,10 +1,11 @@
 // C01: no secret in the lines a change adds, at every level. gitleaks reads
-// those lines from standard input, in a folder outside the repository:
-// nothing the change brings can loosen it.
+// those lines from standard input, in a folder outside the repository, with
+// the rules of the base branch: nothing the change brings can loosen it.
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readFileAt } from "../git/index.js";
 import type { Check, CheckFinding } from "./contract.js";
 import { CommandError, runCommand } from "./run-command.js";
 
@@ -106,7 +107,7 @@ export function createSecrets(
     id: "C01",
     name: "secrets",
     effects: ["block", "block", "block", "block"],
-    async run({ change }, signal) {
+    async run({ root, base, change }, signal) {
       // The lines each file adds, with an empty row between two files. A
       // deleted file and one Git treats as binary add none.
       const rows: Row[] = [];
@@ -124,11 +125,20 @@ export function createSecrets(
       }
       if (rows.length === 0) return { status: "pass" };
 
+      // The rules of the tip of the base branch, whatever is on disk. Without
+      // the file, gitleaks uses its own.
+      const rules = readFileAt(root, base.commit, ".gitleaks.toml");
       const dir = mkdtempSync(join(tmpdir(), "kletus-secrets-"));
       try {
+        const args = [...command, ...ARGS];
+        if (rules !== null) {
+          const path = join(dir, "rules.toml");
+          writeFileSync(path, rules);
+          args.push("--config", path);
+        }
         let result;
         try {
-          result = await runCommand([...command, ...ARGS], {
+          result = await runCommand(args, {
             cwd: dir,
             signal,
             input,
@@ -166,7 +176,7 @@ export function createSecrets(
           }));
         return { status: "fail", findings };
       } finally {
-        rmSync(dir, { recursive: true, force: true });
+        rmSync(dir, { recursive: true });
       }
     },
   };

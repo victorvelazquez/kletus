@@ -4,10 +4,12 @@
 // twice by the first rule. The entries come out last row first, so that the
 // order of a result is the work of whoever reads the report.
 //
-// A row that starts with "EXIT 1" ends the scanner with code 1, after writing
-// the rest of the row as the last line of standard error. One that starts
-// with "REPORT " makes the rest of the row the whole report. Each output
-// carries something the other does not, so that reading the wrong one shows.
+// A row "EXIT <code> <reason>" ends the scanner with that code, after writing
+// the reason as the last line of standard error, with blanks around it, and a
+// report of one entry: only the code says that it is not one. A row that
+// starts with "REPORT " makes the rest of the row the whole report. Each
+// output carries something the other does not, so that reading the wrong one
+// shows.
 //
 // It saves what it received in the file FAKE_SCANNER_LOG names. Of the
 // environment it saves only the names: a value can be a credential.
@@ -47,14 +49,15 @@ function entry(rule: string, row: string, line: number): unknown {
 }
 
 const rows = input.split("\n");
-const special = rows.find(
-  (row) => row.startsWith("EXIT 1") || row.startsWith("REPORT "),
-);
-if (special?.startsWith("EXIT 1") === true) {
-  const reason = special.slice("EXIT 1".length).trim();
-  if (reason !== "") process.stderr.write(`a warning\n${reason}\n \n`);
-  process.stdout.write("[]");
-  process.exitCode = 1;
+const exit = rows
+  .map((row) => /^EXIT (\d+)(.*)$/u.exec(row))
+  .find((match) => match !== null);
+const special = rows.find((row) => row.startsWith("REPORT "));
+if (exit !== undefined) {
+  const reason = (exit[2] ?? "").trim();
+  if (reason !== "") process.stderr.write(`a warning\n  ${reason} \n \n`);
+  process.stdout.write(JSON.stringify([entry("fake-rule", exit[0], 1)]));
+  process.exitCode = Number(exit[1]);
 } else if (special !== undefined) {
   process.stderr.write("a warning\n");
   process.stdout.write(special.slice("REPORT ".length));
