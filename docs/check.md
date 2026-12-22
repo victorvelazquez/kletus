@@ -71,7 +71,7 @@ of `risk`, and an adapter gives default commands.
 
 A marker is a piece of text a check looks for in a line. It is one line,
 not empty, and does not start or end with white space. No check uses
-`checks.notApplicable`, `paths.snapshots` or the markers yet.
+`paths.snapshots` or the markers yet.
 
 The smallest valid file:
 
@@ -134,6 +134,16 @@ that no list of `paths` names and a change over the size limit. The report
 shows the level and the signals that decided it. [The risk level](risk.md)
 lists every signal.
 
+## Checks that do not apply
+
+A repository names in `checks.notApplicable` the checks that make no sense
+for it, such as C05 where nothing checks types. Those checks do not run,
+and the report lists them in `notApplicable`. The list is read from the
+base branch, like the rest of the configuration: a change cannot switch
+off a check for itself.
+
+An identifier that names no check is accepted and changes nothing.
+
 ## C09, the size of the change
 
 C09 blocks a change that adds and removes more lines than
@@ -172,6 +182,7 @@ With `--json`, the report goes to standard output in this form:
       }
     ]
   },
+  "notApplicable": [],
   "checks": [
     {
       "id": "C09",

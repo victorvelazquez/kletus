@@ -143,7 +143,13 @@ export async function judge(
       { root, base, config, change },
       risk.level,
     );
-    return buildReport({ base, config: source, risk, runs });
+    return buildReport({
+      base,
+      config: source,
+      risk,
+      notApplicable: config.checks.notApplicable,
+      runs,
+    });
   } catch (error) {
     if (error instanceof ConfigError) {
       return failureReport("config", error.messages, base);

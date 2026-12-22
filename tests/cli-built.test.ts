@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { afterEach, beforeAll, expect, test } from "vitest";
 import { run } from "../src/cli.js";
+import { OTHER_CHECKS } from "./helpers/config.ts";
 import {
   createFixtureRepo,
   type FixtureRepo,
@@ -37,7 +38,7 @@ test("the built command prints the same text and ends with the same code as run"
   open.push(repo);
   repo.writeFile(
     "kletus.json",
-    `${JSON.stringify({ branches: { production: "main" } })}\n`,
+    `${JSON.stringify({ branches: { production: "main" }, checks: { notApplicable: OTHER_CHECKS } })}\n`,
   );
   repo.commit("Add the configuration");
   repo.git("switch", "--quiet", "--create", "work");

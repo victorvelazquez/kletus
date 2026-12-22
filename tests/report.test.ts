@@ -63,6 +63,7 @@ const EXAMPLE_JSON = `{
       }
     ]
   },
+  "notApplicable": [],
   "checks": [
     {
       "id": "C09",
@@ -120,7 +121,13 @@ function run(
 }
 
 function report(runs: readonly CheckRun[]) {
-  return buildReport({ base: BASE, config: "base", risk: CODE, runs });
+  return buildReport({
+    base: BASE,
+    config: "base",
+    risk: CODE,
+    notApplicable: [],
+    runs,
+  });
 }
 
 // The runs that build the example report, as the runner returns them.
@@ -185,6 +192,7 @@ test("the report carries every check and the findings in their order", () => {
     base: BASE,
     config: "worktree",
     risk: TWO_SIGNALS,
+    notApplicable: [],
     runs: [
       run("C01", "warn", "fail", null, [first]),
       run("C02", "block", "not-covered", "no tool"),
@@ -200,6 +208,7 @@ test("the report carries every check and the findings in their order", () => {
     base: BASE,
     config: "worktree",
     risk: TWO_SIGNALS,
+    notApplicable: [],
     checks: [
       {
         id: "C01",
@@ -236,10 +245,32 @@ test("a command that could not start gives an incomplete report", () => {
     base: null,
     config: null,
     risk: null,
+    notApplicable: [],
     checks: [],
     findings: [],
   });
   expect(failureReport("config", ["bad"], BASE).base).toEqual(BASE);
+});
+
+test("the report lists the checks declared not applicable, as the repository lists them", () => {
+  // C99 names no check, and it is listed all the same.
+  const declared = ["C05", "C99"];
+  const built = buildReport({
+    base: BASE,
+    config: "base",
+    risk: CODE,
+    notApplicable: declared,
+    runs: [run("C09", "block", "pass")],
+  });
+  declared.push("C01");
+
+  expect(built.notApplicable).toEqual(["C05", "C99"]);
+  expect(Object.keys(built).slice(6, 9)).toEqual([
+    "risk",
+    "notApplicable",
+    "checks",
+  ]);
+  expect(built.result).toBe("pass");
 });
 
 test("the JSON output is the example report, key by key", () => {
@@ -263,6 +294,7 @@ test("the JSON output of a built report has the keys in the order of the type", 
     base,
     config: "base",
     risk,
+    notApplicable: [],
     runs: EXAMPLE_RUNS,
   });
 
@@ -363,11 +395,42 @@ test("the text output lists the checks that were not covered, with their reason"
   );
 });
 
+test("the text output lists the checks declared not applicable, after the ones not covered", () => {
+  const built = buildReport({
+    base: BASE,
+    config: "base",
+    risk: CODE,
+    notApplicable: ["C05", "C99"],
+    runs: [
+      run("C06", "block", "not-covered", "no test command is declared"),
+      run("C09", "block", "fail"),
+    ],
+  });
+
+  expect(renderText(built)).toBe(
+    [
+      "kletus check: incomplete",
+      "Base: upstream/main (3f2a9c1), configuration from the base branch",
+      "Risk: level 1 (code)",
+      "C06 name-C06: not-covered - no test command is declared",
+      "C09 name-C09: fail",
+      "Not covered: C06",
+      "Not applicable: C05, C99",
+      "",
+      "C09 test-rule",
+      "  Message of test-rule.",
+      "  Fix: Fix of test-rule.",
+      "",
+    ].join("\n"),
+  );
+});
+
 test("the text output shows errors, warnings and where each finding is", () => {
   const built = buildReport({
     base: BASE,
     config: "worktree",
     risk: TWO_SIGNALS,
+    notApplicable: [],
     runs: [
       run("C04", "warn", "fail", null, [
         finding("C04", "warn", "no-console", "src/a.ts", 12),
@@ -438,6 +501,7 @@ test("the result of risk is the report without its verdict, in the order of the 
     base: BASE,
     config: "base",
     risk: EXAMPLE_RISK_REPORT.risk ?? CODE,
+    notApplicable: [],
     runs: [run("C09", "block", "fail")],
   });
 
@@ -462,6 +526,7 @@ test("the text output of risk has one line per signal, with or without files", (
     base: BASE,
     config: "worktree",
     risk: TWO_SIGNALS,
+    notApplicable: [],
     runs: [],
   });
 

@@ -109,7 +109,8 @@ function toRun(check: Check, effect: Effect, outcome: CheckOutcome): CheckRun {
 /**
  * Runs the checks that have an effect at the level, one at a time and in the
  * order of the list. The effect of a run comes from the check and the level,
- * never from what the check returns.
+ * never from what the check returns. A check the configuration declares not
+ * applicable does not run and leaves no run.
  */
 export async function runChecks(
   checks: readonly Check[],
@@ -119,10 +120,12 @@ export async function runChecks(
 ): Promise<CheckRun[]> {
   const defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
   validate(checks, defaultTimeoutMs);
+  const { notApplicable } = context.config.checks;
   const runs: CheckRun[] = [];
   for (const check of checks) {
     const effect = check.effects[level];
     if (effect === null) continue;
+    if (notApplicable.includes(check.id)) continue;
     const timeoutMs = check.timeoutMs ?? defaultTimeoutMs;
     const outcome = await runOne(check, context, timeoutMs);
     runs.push(toRun(check, effect, outcome));

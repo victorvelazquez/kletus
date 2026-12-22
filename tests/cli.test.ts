@@ -13,6 +13,7 @@ import {
   renderText,
 } from "../src/core/report/index.js";
 import { PROFILES } from "../src/profiles/index.js";
+import { OTHER_CHECKS } from "./helpers/config.ts";
 import {
   createFixtureRepo,
   type FixtureRepo,
@@ -32,6 +33,12 @@ const USAGE = `Usage: kletus check [--json] [--base <ref>]
 
 const EXTENSIONS = { adapters: ADAPTERS, profiles: PROFILES };
 
+// Only C09 runs: the other checks are declared not applicable.
+const MINIMAL = {
+  branches: { production: "main" },
+  checks: { notApplicable: OTHER_CHECKS },
+};
+
 const open: FixtureRepo[] = [];
 const folders: string[] = [];
 
@@ -49,10 +56,7 @@ afterEach(() => {
 function createRepo(added: number): FixtureRepo {
   const repo = createFixtureRepo("repo-ts");
   open.push(repo);
-  repo.writeFile(
-    "kletus.json",
-    `${JSON.stringify({ branches: { production: "main" } })}\n`,
-  );
+  repo.writeFile("kletus.json", `${JSON.stringify(MINIMAL)}\n`);
   repo.commit("Add the configuration");
   repo.git("switch", "--quiet", "--create", "work");
   repo.writeFile(
@@ -212,7 +216,7 @@ test("the commands judge with the adapters that exist", async () => {
   open.push(repo);
   repo.writeFile(
     "kletus.json",
-    `${JSON.stringify({ branches: { production: "main" }, adapter: "typescript" })}\n`,
+    `${JSON.stringify({ ...MINIMAL, adapter: "typescript" })}\n`,
   );
   repo.commit("Add the configuration");
   repo.git("switch", "--quiet", "--create", "work");
