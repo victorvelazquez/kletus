@@ -51,7 +51,7 @@ to E3) and metrics (M1 to M7) are defined in the
 | T1.7 | TypeScript adapter: commands, test detection and affected tests | done    |
 | T1.8 | C01 secrets and C02 formatting | done    |
 | T1.9 | C04 lint and banned patterns, C05 types, C06 affected tests | done    |
-| T1.10 | C07 weakened tests | partial |
+| T1.10 | C07 weakened tests | done    |
 | T1.11 | C08 exceptions without a justification | pending |
 | T1.12 | C03 linked task and C09 change size | partial |
 | T1.13 | C10 new dependencies | pending |

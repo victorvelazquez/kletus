@@ -29,9 +29,32 @@ const SKIPPED = `it${SKIP}"adds", () => {});`;
 const VALID = `// ${justification("ana", TODAY, "the server is down")}`;
 const EXPIRED = `// ${justification("ana", "2027-03-30", "the server is down")}`;
 
+const ONE = [
+  'it("one", () => {',
+  "  expect(1).toBe(1);",
+  "  expect(2).toBe(2);",
+  "});",
+];
+const TWO = ['it("two", () => {', "  expect(3).toBe(3);", "});"];
+const THREE = ['it("three", () => {', "  expect(4).toBe(4);", "});"];
+const FOUR = ['it("four", () => {', "  expect(5).toBe(5);", "});"];
+const BEFORE = [...ONE, ...TWO, ...THREE];
+const text = (lines: string[]): string => `${lines.join("\n")}\n`;
+
 // The files of every case but the last ones are written in this repository.
+// The branch left the base at FORK, with three tests and four assertions in
+// three.test.ts and one test in one.test.ts; the base went on to TIP, where
+// three.test.ts has one test more.
 const repo = createFixtureRepo("repo-ts");
-const COMMIT = repo.git("rev-parse", "HEAD");
+repo.writeFile("three.test.ts", text(BEFORE));
+// With Windows line endings, and a test inside a comment that ends its line.
+repo.writeFile(
+  "one.test.ts",
+  [...ONE, '/* it("no", () => {}); */', ""].join("\r\n"),
+);
+const FORK = repo.commit("Add two test files");
+repo.writeFile("three.test.ts", text([...BEFORE, ...FOUR]));
+const TIP = repo.commit("Add a test");
 const open: FixtureRepo[] = [repo];
 
 afterEach(() => {
@@ -71,7 +94,7 @@ function context(
   }
   return {
     root: repo.dir,
-    base: { ref: "main", commit: COMMIT, mergeBase: COMMIT },
+    base: { ref: "main", commit: TIP, mergeBase: FORK },
     config: result.config,
     change: { files },
   };
@@ -156,6 +179,33 @@ const fail = (...findings: unknown[]): unknown => ({
 });
 
 const PASS = { status: "pass" };
+
+const compared =
+  (rule: string, what: string, fix: string) =>
+  (had: number, has: number, path = "three.test.ts"): unknown => ({
+    file: path,
+    line: null,
+    rule,
+    message: `${what} in the file: ${String(had)} before, ${String(has)} now.`,
+    fix,
+    patch: null,
+  });
+
+const removed = compared(
+  "test-removed",
+  "Tests",
+  "Restore the test that was removed.",
+);
+
+const fewer = compared(
+  "fewer-assertions",
+  "Assertions",
+  "Restore the assertions that were removed.",
+);
+
+/** three.test.ts with those lines on disk, and no line counted as added. */
+const three = (lines: string[]): FileChange =>
+  written("three.test.ts", lines, []);
 
 test("C07 is the weakened tests check: it blocks at levels 1 to 3 and does not run at level 0", async () => {
   expect(await runChecks([weakenedTests], context([]), 0)).toEqual([]);
@@ -322,6 +372,102 @@ test("the findings go by file, and by line in a file", async () => {
   );
 });
 
+test("a test taken out of a file blocks", async () => {
+  // The assertion of the third test moves to the second one.
+  const merged = [...ONE, ...TWO.slice(0, 2), ...THREE.slice(1)];
+
+  expect(await run([three(merged)])).toStrictEqual(fail(removed(3, 2)));
+});
+
+test("a test with fewer assertions blocks", async () => {
+  const lines = BEFORE.filter((line) => line !== ONE[2]);
+
+  expect(await run([three(lines)])).toStrictEqual(fail(fewer(4, 3)));
+});
+
+test.each<[string, string[]]>([
+  ["taken out", [...ONE, ...TWO]],
+  ["turned into comments", [...ONE, ...TWO, ...THREE.map((l) => `// ${l}`)]],
+])("a whole test %s gives the two findings", async (_name, lines) => {
+  expect(await run([three(lines)])).toStrictEqual(
+    fail(removed(3, 2), fewer(4, 3)),
+  );
+});
+
+test("what another file gains does not make up for it", async () => {
+  expect(
+    await run([
+      { ...written("new.test.ts", THREE, []), status: "added" },
+      written("one.test.ts", [...ONE, ...THREE], []),
+      three([...ONE, ...TWO]),
+    ]),
+  ).toStrictEqual(fail(removed(3, 2), fewer(4, 3)));
+});
+
+test.each<[string, () => FileChange]>([
+  ["more tests and more assertions", () => three([...BEFORE, ...FOUR])],
+  [
+    "a file that had Windows line endings and a test in a comment",
+    () => written("one.test.ts", ONE, []),
+  ],
+  // The base has a fourth test since the branch left it.
+  ["a comment more and nothing less", () => three([...BEFORE, "// A note."])],
+  [
+    "a new file at a path the base has",
+    () => ({ ...three([]), status: "added" }),
+  ],
+  ["a binary file with fewer tests", () => ({ ...three([]), binary: true })],
+])("%s passes", async (_name, change) => {
+  expect(await run([change()])).toStrictEqual(PASS);
+});
+
+test("a renamed file is compared with the file it was", async () => {
+  const moved = {
+    ...written("moved.test.ts", [...ONE, ...TWO], []),
+    status: "renamed" as const,
+    oldPath: "three.test.ts",
+  };
+
+  expect(await run([moved])).toStrictEqual(
+    fail(removed(3, 2, "moved.test.ts"), fewer(4, 3, "moved.test.ts")),
+  );
+});
+
+test.each([
+  ["with its marker", `it${SKIP}"three", () => {`],
+  ["with another name", `${marker("xi", "t(")}"three", () => {`],
+])("a test skipped %s is not a removed test as well", async (_name, line) => {
+  const lines = [...ONE, ...TWO, VALID, line, ...THREE.slice(1)];
+  const lists = {
+    testCase: ["it(", "it.", marker("xi", "t(")],
+    testSkip: [SKIP, marker("xi", "t(")],
+  };
+
+  expect(
+    await run([written("three.test.ts", lines, [9])], TODAY, {}, lists),
+  ).toStrictEqual({ status: "pass", message: "1 justified exception" });
+});
+
+test("in a file, the tests and the assertions it lost go before a skipped test", async () => {
+  const lines = [SKIPPED, ...ONE, ...TWO];
+
+  expect(
+    await run([
+      ...BULK,
+      written("three.test.ts", lines, [1]),
+      deleted("old.test.ts"),
+    ]),
+  ).toStrictEqual(
+    fail(
+      gone("old.test.ts"),
+      removed(3, 2),
+      fewer(4, 3),
+      skipped(1, "", "three.test.ts"),
+      bulk(6),
+    ),
+  );
+});
+
 // None is on disk: a snapshot is not read.
 const BULK = [
   file("s1.snap"),
@@ -385,14 +531,41 @@ test.each([
     "no markers.testSkip are declared",
   ],
   ["neither", { tests: [] }, { testSkip: [] }, "no test files are declared"],
+  [
+    "no markers of a test",
+    {},
+    { testCase: [] },
+    "no markers.testCase are declared",
+  ],
+  [
+    "no markers of an assertion",
+    {},
+    { assertion: [] },
+    "no markers.assertion are declared",
+  ],
+  [
+    "no markers of a skipped test nor of a test",
+    {},
+    { testSkip: [], testCase: [] },
+    "no markers.testSkip are declared",
+  ],
+  [
+    "no markers of a test nor of an assertion",
+    {},
+    { testCase: [], assertion: [] },
+    "no markers.testCase are declared",
+  ],
 ])("with %s it could not look", async (_name, paths, markers, message) => {
   expect(
     await run([deleted("a.test.ts")], TODAY, paths, markers),
   ).toStrictEqual({ status: "not-covered", message });
 });
 
-/** The report of check on a change that adds that line to the test of the fixture. */
-async function check(line: string) {
+/**
+ * The report of check on a change that adds that line to the test of the
+ * fixture, after keeping only its first lines when a number is given.
+ */
+async function check(line: string, kept?: number) {
   const other = createFixtureRepo("repo-ts");
   open.push(other);
   other.writeFile(
@@ -406,7 +579,8 @@ async function check(line: string) {
   other.commit("Add the configuration");
   other.git("switch", "--quiet", "--create", "work");
   const before = readFileSync(join(other.dir, "add.test.ts"), "utf8");
-  other.writeFile("add.test.ts", `${before}${line}\n`);
+  const start = before.split("\n").slice(0, kept).join("\n");
+  other.writeFile("add.test.ts", `${start}${line}\n`);
   return runCheck({
     cwd: other.dir,
     base: null,
@@ -420,6 +594,16 @@ test("check blocks a change that adds a skipped test", async () => {
   expect(report.result).toBe("blocked");
   expect(report.findings).toMatchObject([
     { check: "C07", file: "add.test.ts", line: 8, rule: "test-skipped" },
+  ]);
+});
+
+test("check blocks a change that takes the only test out of a file", async () => {
+  const report = await check("", 4);
+
+  expect(report.result).toBe("blocked");
+  expect(report.findings).toMatchObject([
+    { check: "C07", file: "add.test.ts", line: null, rule: "test-removed" },
+    { check: "C07", file: "add.test.ts", line: null, rule: "fewer-assertions" },
   ]);
 });
 

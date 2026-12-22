@@ -1,20 +1,37 @@
 // C07: a change cannot make the tests prove less, at levels 1 to 3. It blocks
-// a deleted test file, a line that skips a test without a justification and
-// a bulk update of snapshots. It compares text, not syntax.
+// a deleted test file, a line that skips a test without a justification, a
+// test file left with fewer tests or fewer assertions than it had, and a bulk
+// update of snapshots. It compares text, not syntax.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "../config/index.js";
-import { groupsOf } from "../git/index.js";
+import { groupsOf, readFileAt } from "../git/index.js";
 import type { FileChange } from "../git/index.js";
 import type { Check, CheckFinding, CheckOutcome } from "./contract.js";
 import { justified, utcToday } from "./justification.js";
-import { isCommentLine, wordMarkers } from "./markers.js";
+import { countMarkers, isCommentLine, wordMarkers } from "./markers.js";
 
 const SKIP_FIX =
   "Remove it, or justify it on the same line or on the line above: kletus-exception(<author>, <YYYY-MM-DD>): <reason>.";
 
 const MAX_SNAPSHOTS = 5;
+
+/** What a test file cannot have less of than it had, in the order of the findings. */
+const COMPARED = [
+  {
+    rule: "test-removed",
+    kind: "testCase",
+    what: "Tests",
+    fix: "Restore the test that was removed.",
+  },
+  {
+    rule: "fewer-assertions",
+    kind: "assertion",
+    what: "Assertions",
+    fix: "Restore the assertions that were removed.",
+  },
+] as const;
 
 type Paths = Config["paths"];
 
@@ -46,10 +63,14 @@ function updatesSnapshot(file: FileChange, paths: Paths): boolean {
   );
 }
 
-function readLines(root: string, path: string): string[] {
-  return readFileSync(join(root, path), "utf8")
+function linesOf(text: string): string[] {
+  return text
     .split("\n")
     .map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
+}
+
+function readLines(root: string, path: string): string[] {
+  return linesOf(readFileSync(join(root, path), "utf8"));
 }
 
 function byFile(a: CheckFinding, b: CheckFinding): number {
@@ -65,14 +86,18 @@ export function createWeakenedTests(
     id: "C07",
     name: "weakened-tests",
     effects: [null, "block", "block", "block"],
-    run({ root, config, change }): CheckOutcome {
+    run({ root, base, config, change }): CheckOutcome {
       const { paths, markers } = config;
       const missing =
         paths.tests.length === 0
           ? "no test files are declared"
           : markers.testSkip.length === 0
             ? "no markers.testSkip are declared"
-            : null;
+            : markers.testCase.length === 0
+              ? "no markers.testCase are declared"
+              : markers.assertion.length === 0
+                ? "no markers.assertion are declared"
+                : null;
       if (missing !== null) return { status: "not-covered", message: missing };
 
       const day = today();
@@ -100,6 +125,28 @@ export function createWeakenedTests(
         // The whole file, from the disk: the justification can be on a line
         // the change does not add.
         const lines = readLines(root, file.path);
+        // As the branch found it: what the base added later is not the change.
+        const before =
+          file.status === "added"
+            ? null
+            : readFileAt(root, base.mergeBase, file.oldPath ?? file.path);
+        if (before !== null) {
+          const old = linesOf(before);
+          for (const { rule, kind, what, fix } of COMPARED) {
+            const had = countMarkers(old, markers[kind]);
+            const has = countMarkers(lines, markers[kind]);
+            if (has < had) {
+              findings.push({
+                file: file.path,
+                line: null,
+                rule,
+                message: `${what} in the file: ${String(had)} before, ${String(has)} now.`,
+                fix,
+                patch: null,
+              });
+            }
+          }
+        }
         for (const { line, text } of file.added) {
           if (isCommentLine(text)) continue;
           const [marker] = wordMarkers(text, markers.testSkip);

@@ -213,11 +213,14 @@ declares in `markers`.
 | --------------------------- | -------------------------------------------------------------------- |
 | `test-file-deleted`         | Deletes a test file, or renames it to a path that is not a test      |
 | `test-skipped`              | Adds a line with a marker of `markers.testSkip` and no justification |
+| `test-removed`              | Leaves a file with fewer markers of `markers.testCase` than it had   |
+| `fewer-assertions`          | Leaves a file with fewer markers of `markers.assertion` than it had  |
 | `snapshots-updated-in-bulk` | Changes or deletes more than five files of `paths.snapshots`         |
 
 C07 compares text, not syntax. A marker that starts with a letter does not
 count inside a longer word: `it(` does not count in `submit(`. A line that
-only holds a comment is not read. C07 runs at levels 1 to 3.
+only holds a comment is not read. C07 runs at levels 1 to 3. Moving a test
+to another file counts as removing it from the first one.
 
 ## Justifying an exception
 
