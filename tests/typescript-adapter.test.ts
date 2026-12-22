@@ -194,6 +194,7 @@ const EXACT: [groups: string[], paths: string][] = [
   [["source"], "xvitest.workspace.ts vitest.workspaces.ts"],
   [["source", "tests"], "a.test.ts a.spec.ts __tests__/a.ts"],
   [["tests"], "__snapshots__/a.snap __tests__/a.css"],
+  [["tests"], "__tests__/deep/a.css __snapshots__/deep/a.snap"],
   [[], "a.test.css a.spec.css a.snap snapshots/a.snap"],
   [[], "__snapshots__x/a.snap x__snapshots__/a.snap"],
   [["manifests"], "package.json pnpm-workspace.yaml"],
