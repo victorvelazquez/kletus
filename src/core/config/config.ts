@@ -16,7 +16,11 @@ export type PathGroup =
   | "docs"
   | "source"
   | "migrations"
-  | "toolConfig";
+  | "toolConfig"
+  | "snapshots";
+/** What a marker tells a check that it found in a line. */
+export type MarkerKind =
+  "testCase" | "testSkip" | "assertion" | "suppression" | "typeCast";
 
 export interface Config {
   branches: { production: string; staging: string | null };
@@ -24,6 +28,9 @@ export interface Config {
   paths: Record<PathGroup, string[]>;
   limits: { changedLines: number };
   risk: { level2: string[]; level3: string[] };
+  /** The identifiers of the checks that do not apply to the repository. */
+  checks: { notApplicable: string[] };
+  markers: Record<MarkerKind, string[]>;
   adapter: string;
   /** Folder of the repository to the names of its profiles. */
   profiles: Record<string, string[]>;
@@ -138,6 +145,49 @@ const CHANGED_LINES: KeySpec = {
       : ["must be an integer greater than zero"],
 };
 
+// Whether a check with that identifier exists is not looked at: a
+// configuration written for a version with more checks is still valid.
+const CHECK_ID = /^C\d{2}$/;
+
+const CHECK_IDS: KeySpec = {
+  required: false,
+  fallback: () => [],
+  problems: (value) => {
+    const message = 'must be a list of check identifiers, such as "C05"';
+    const items = asList(value);
+    if (items === null) {
+      return [message];
+    }
+    return items
+      .filter((item) => typeof item !== "string" || !CHECK_ID.test(item))
+      .map(() => message);
+  },
+};
+
+/** A marker is one line of text, compared as it is written. */
+function isMarker(value: string): boolean {
+  return value !== "" && !/[\n\r]/.test(value) && value === value.trim();
+}
+
+const MARKERS: KeySpec = {
+  required: false,
+  fallback: () => [],
+  problems: (value) => {
+    const items = asList(value);
+    if (items === null) {
+      return ["must be a list of markers"];
+    }
+    return items.flatMap((item) => {
+      if (typeof item !== "string") {
+        return ["must be a list of markers"];
+      }
+      return isMarker(item)
+        ? []
+        : [`has an invalid marker: ${JSON.stringify(item)}`];
+    });
+  },
+};
+
 // The schema: sections, and the keys of each one. A new key is a new entry
 // here and a new field in Config.
 const SCHEMA: Record<string, Record<string, KeySpec>> = {
@@ -160,9 +210,18 @@ const SCHEMA: Record<string, Record<string, KeySpec>> = {
     source: PATTERNS,
     migrations: PATTERNS,
     toolConfig: PATTERNS,
+    snapshots: PATTERNS,
   },
   limits: { changedLines: CHANGED_LINES },
   risk: { level2: PATTERNS, level3: PATTERNS },
+  checks: { notApplicable: CHECK_IDS },
+  markers: {
+    testCase: MARKERS,
+    testSkip: MARKERS,
+    assertion: MARKERS,
+    suppression: MARKERS,
+    typeCast: MARKERS,
+  },
 };
 
 /** A folder is "." for the root, or a path without symbols. */

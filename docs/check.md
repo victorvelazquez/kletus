@@ -48,9 +48,16 @@ that names the key.
 | `paths.source`         | List of patterns                        | Empty        | The source files                                                                                                                              |
 | `paths.migrations`     | List of patterns                        | Empty        | The database migrations and schemas                                                                                                           |
 | `paths.toolConfig`     | List of patterns                        | Empty        | The files that configure the lint, the types and the tests                                                                                    |
+| `paths.snapshots`      | List of patterns                        | Empty        | The snapshot files the tests compare against                                                                                                  |
 | `limits.changedLines`  | Whole number, greater than zero         | 600          | The most lines a change may add and remove                                                                                                    |
 | `risk.level2`          | List of patterns                        | Empty        | The paths where a change is risk level 2                                                                                                      |
 | `risk.level3`          | List of patterns                        | Empty        | The paths where a change is risk level 3                                                                                                      |
+| `checks.notApplicable` | List of check identifiers               | Empty        | The checks that do not apply to this repository; they do not run                                                                              |
+| `markers.testCase`     | List of markers                         | Empty        | The text that starts a test, such as `it(`                                                                                                    |
+| `markers.testSkip`     | List of markers                         | Empty        | The text that skips a test, such as `.skip(`                                                                                                  |
+| `markers.assertion`    | List of markers                         | Empty        | The text that starts an assertion, such as `expect(`                                                                                          |
+| `markers.suppression`  | List of markers                         | Empty        | The text that disables a rule in a comment, such as `eslint-disable`                                                                          |
+| `markers.typeCast`     | List of markers                         | Empty        | The text that forces a type, such as `as any`                                                                                                 |
 | `adapter`              | Name of an adapter                      | `generic`    | The adapter of the language of the repository                                                                                                 |
 | `profiles`             | Object: folder to list of profile names | Empty        | The profiles of the frameworks each folder uses                                                                                               |
 
@@ -61,6 +68,10 @@ shell. No check uses the commands yet.
 `adapter` and `profiles` are explained in
 [Adapters and profiles](adapters.md). They add to the lists of `paths` and
 of `risk`, and an adapter gives default commands.
+
+A marker is a piece of text a check looks for in a line. It is one line,
+not empty, and does not start or end with white space. No check uses
+`checks.notApplicable`, `paths.snapshots` or the markers yet.
 
 The smallest valid file:
 

@@ -82,9 +82,18 @@ test("the configuration of this repository is valid and is the expected one", ()
       source: [],
       migrations: [],
       toolConfig: [],
+      snapshots: [],
     },
     limits: { changedLines: 600 },
     risk: { level2: [], level3: PROTECTED.map(([pattern]) => pattern) },
+    checks: { notApplicable: [] },
+    markers: {
+      testCase: [],
+      testSkip: [],
+      assertion: [],
+      suppression: [],
+      typeCast: [],
+    },
     adapter: "typescript",
     profiles: {},
   });

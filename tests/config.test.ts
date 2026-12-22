@@ -26,6 +26,8 @@ test.each([
   ["branches.main", { branches: { production: "main", main: "main" } }],
   ["risk.level4", withSection("risk", { level4: [] })],
   ["risk.nivel3", withSection("risk", { nivel3: [] })],
+  ["checks.x", withSection("checks", { x: [] })],
+  ["markers.x", withSection("markers", { x: [] })],
 ])("the unknown key %s is named", (key, value) => {
   expect(problemsOf(value)).toEqual([{ key, message: "unknown key" }]);
 });
@@ -54,6 +56,8 @@ const COMMAND_ITEM = "must be a list of non-empty strings";
 const PATTERNS = "must be a list of patterns";
 const BRANCH = "must be a valid branch name";
 const OBJECT = "must be an object";
+const CHECK_IDS = 'must be a list of check identifiers, such as "C05"';
+const MARKERS = "must be a list of markers";
 
 test.each([
   ["limits.changedLines", '{ "changedLines": 0 }', INTEGER],
@@ -84,6 +88,37 @@ test.each([
     '{ "toolConfig": ["a**"] }',
     "has an invalid pattern: a**",
   ],
+  ["paths.snapshots", '{ "snapshots": "**/*.snap" }', PATTERNS],
+  [
+    "paths.snapshots",
+    '{ "snapshots": ["a**"] }',
+    "has an invalid pattern: a**",
+  ],
+  ["checks.notApplicable", '{ "notApplicable": "C05" }', CHECK_IDS],
+  ["checks.notApplicable", '{ "notApplicable": [5] }', CHECK_IDS],
+  ["checks.notApplicable", '{ "notApplicable": ["c05"] }', CHECK_IDS],
+  ["checks.notApplicable", '{ "notApplicable": ["C5"] }', CHECK_IDS],
+  ["checks.notApplicable", '{ "notApplicable": ["C005"] }', CHECK_IDS],
+  ["checks.notApplicable", '{ "notApplicable": ["XC05"] }', CHECK_IDS],
+  ["checks.notApplicable", '{ "notApplicable": [""] }', CHECK_IDS],
+  ["checks.notApplicable", '{ "notApplicable": [["C05"]] }', CHECK_IDS],
+  ["checks", '["C05"]', OBJECT],
+  ["markers.testSkip", '{ "testSkip": "@Disabled" }', MARKERS],
+  ["markers.testSkip", '{ "testSkip": [1] }', MARKERS],
+  ["markers.testSkip", '{ "testSkip": [""] }', 'has an invalid marker: ""'],
+  ["markers.testSkip", '{ "testSkip": [" x"] }', 'has an invalid marker: " x"'],
+  ["markers.testSkip", '{ "testSkip": ["x "] }', 'has an invalid marker: "x "'],
+  [
+    "markers.testSkip",
+    '{ "testSkip": ["a\\nb"] }',
+    'has an invalid marker: "a\\nb"',
+  ],
+  [
+    "markers.testSkip",
+    '{ "testSkip": ["a\\rb"] }',
+    'has an invalid marker: "a\\rb"',
+  ],
+  ["markers", '["@Disabled"]', OBJECT],
   ["risk.level3", '{ "level3": "deploy/**" }', PATTERNS],
   ["risk.level3", '{ "level3": ["a**"] }', "has an invalid pattern: a**"],
   ["risk", '"deploy/**"', OBJECT],
@@ -119,6 +154,38 @@ test("each bad item of a list is a problem with the key of the list", () => {
     { key: "commands.test", message: COMMAND_ITEM },
     { key: "paths.tests", message: "has an invalid pattern: a//b" },
     { key: "paths.tests", message: "has an invalid pattern: !a" },
+  ]);
+});
+
+test("each bad check identifier is a problem", () => {
+  const value = withSection("checks", { notApplicable: [5, "C05", "c05"] });
+
+  expect(problemsOf(value)).toEqual([
+    { key: "checks.notApplicable", message: CHECK_IDS },
+    { key: "checks.notApplicable", message: CHECK_IDS },
+  ]);
+});
+
+test("a list of markers that breaks two rules gets both problems", () => {
+  const value = withSection("markers", { typeCast: ["", 1] });
+
+  expect(problemsOf(value)).toEqual([
+    { key: "markers.typeCast", message: 'has an invalid marker: ""' },
+    { key: "markers.typeCast", message: MARKERS },
+  ]);
+});
+
+const MARKER_KINDS = [
+  "testCase",
+  "testSkip",
+  "assertion",
+  "suppression",
+  "typeCast",
+] as const;
+
+test.each(MARKER_KINDS)("markers.%s is a list of markers", (kind) => {
+  expect(problemsOf(withSection("markers", { [kind]: ["x\t"] }))).toEqual([
+    { key: `markers.${kind}`, message: 'has an invalid marker: "x\\t"' },
   ]);
 });
 
@@ -166,9 +233,16 @@ test("the list of keys is the one of the schema", () => {
     "paths.source",
     "paths.migrations",
     "paths.toolConfig",
+    "paths.snapshots",
     "limits.changedLines",
     "risk.level2",
     "risk.level3",
+    "checks.notApplicable",
+    "markers.testCase",
+    "markers.testSkip",
+    "markers.assertion",
+    "markers.suppression",
+    "markers.typeCast",
     "adapter",
     "profiles",
   ]);
@@ -228,9 +302,18 @@ const MINIMAL_CONFIG = {
     source: [],
     migrations: [],
     toolConfig: [],
+    snapshots: [],
   },
   limits: { changedLines: 600 },
   risk: { level2: [], level3: [] },
+  checks: { notApplicable: [] },
+  markers: {
+    testCase: [],
+    testSkip: [],
+    assertion: [],
+    suppression: [],
+    typeCast: [],
+  },
   adapter: "generic",
   profiles: {},
 };
@@ -247,8 +330,12 @@ test("two results do not share their default lists", () => {
   }
 
   first.config.paths.tests.push("tests/**");
+  first.config.markers.testSkip.push("@Disabled");
+  first.config.checks.notApplicable.push("C05");
 
   expect(second.config.paths.tests).toEqual([]);
+  expect(second.config.markers.testSkip).toEqual([]);
+  expect(second.config.checks.notApplicable).toEqual([]);
 });
 
 test("a byte order mark at the start changes nothing", () => {
@@ -296,6 +383,32 @@ test("the risk paths and the four newer path groups come out as declared", () =>
   });
 });
 
+test("the keys of the fast checks come out as declared", () => {
+  const value = {
+    branches: { production: "main" },
+    paths: { snapshots: ["**/*.snap"] },
+    // C99 names no check, and that is accepted.
+    checks: { notApplicable: ["C05", "C01", "C99"] },
+    markers: {
+      testCase: ["@Test"],
+      testSkip: ["@Disabled", "two words"],
+      assertion: ["assertThat("],
+      suppression: ["noqa"],
+      typeCast: ["as dynamic"],
+    },
+  };
+
+  expect(parseConfig(JSON.stringify(value))).toEqual({
+    ok: true,
+    config: {
+      ...MINIMAL_CONFIG,
+      paths: { ...MINIMAL_CONFIG.paths, ...value.paths },
+      checks: value.checks,
+      markers: value.markers,
+    },
+  });
+});
+
 test("the complete example is valid", () => {
   const text = `{
   "branches": { "production": "main", "staging": "develop" },
@@ -336,9 +449,18 @@ test("the complete example is valid", () => {
         source: [],
         migrations: [],
         toolConfig: [],
+        snapshots: [],
       },
       limits: { changedLines: 600 },
       risk: { level2: [], level3: [] },
+      checks: { notApplicable: [] },
+      markers: {
+        testCase: [],
+        testSkip: [],
+        assertion: [],
+        suppression: [],
+        typeCast: [],
+      },
       adapter: "generic",
       profiles: {},
     },

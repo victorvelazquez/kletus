@@ -10,5 +10,6 @@ export type {
   ConfigProblem,
   ConfigResult,
   KnownNames,
+  MarkerKind,
   PathGroup,
 } from "./config.js";
