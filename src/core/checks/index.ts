@@ -10,6 +10,15 @@ export type {
   Level,
 } from "./contract.js";
 export { commandCheck, lastLines } from "./command-check.js";
+export { findJustification, justified, utcToday } from "./justification.js";
+export type { Justification, Justified } from "./justification.js";
+export {
+  codeMarkers,
+  commentMarkers,
+  countMarkers,
+  isCommentLine,
+  wordMarkers,
+} from "./markers.js";
 export { relatedTests } from "./related-tests.js";
 export type { RelatedTests } from "./related-tests.js";
 export { CommandError, runCommand } from "./run-command.js";
