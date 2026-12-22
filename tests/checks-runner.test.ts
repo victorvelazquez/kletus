@@ -269,6 +269,18 @@ test("what a failed check carries as output reaches its run", async () => {
   expect(runs.map((run) => run.output)).toEqual(["bad.ts", null]);
 });
 
+test("what a check that passes has to say reaches its run", async () => {
+  const noted = check("T01", () => ({ status: "pass", message: "note" }));
+  const quiet = check("T02", () => PASS);
+
+  const runs = await runChecks([noted, quiet], CONTEXT, 1);
+
+  expect(runs.map((run) => [run.status, run.message])).toEqual([
+    ["pass", "note"],
+    ["pass", null],
+  ]);
+});
+
 test("only the checks of the level run", async () => {
   let calls = 0;
   const fromLevelOne = check(
