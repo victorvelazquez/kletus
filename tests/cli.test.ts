@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
+import { ADAPTERS } from "../src/adapters/index.js";
 import { run } from "../src/cli.js";
 import { runCheck } from "../src/core/commands/check.js";
 import { runRisk } from "../src/core/commands/risk.js";
@@ -11,6 +12,7 @@ import {
   renderRiskText,
   renderText,
 } from "../src/core/report/index.js";
+import { PROFILES } from "../src/profiles/index.js";
 import {
   createFixtureRepo,
   type FixtureRepo,
@@ -27,6 +29,8 @@ const USAGE = `Usage: kletus check [--json] [--base <ref>]
        kletus risk [--json] [--base <ref>]
        kletus --version
 `;
+
+const EXTENSIONS = { adapters: ADAPTERS, profiles: PROFILES };
 
 const open: FixtureRepo[] = [];
 const folders: string[] = [];
@@ -133,7 +137,13 @@ test("without a folder, check runs in the current one", async () => {
   const result = await run(["check", "--json"]);
 
   expect(result.stdout).toBe(
-    renderJson(await runCheck({ cwd: process.cwd(), base: null })),
+    renderJson(
+      await runCheck({
+        cwd: process.cwd(),
+        base: null,
+        extensions: EXTENSIONS,
+      }),
+    ),
   );
 });
 
