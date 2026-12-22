@@ -1,7 +1,7 @@
-import { symlinkSync } from "node:fs";
+import { rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { GitError, readFileAt } from "../src/core/git/index.js";
+import { GitError, listFilesAt, readFileAt } from "../src/core/git/index.js";
 import {
   createFixtureRepo,
   type FixtureRepo,
@@ -82,4 +82,68 @@ test("readFileAt does not follow a symbolic link", () => {
   const commit = repo.commit("Add a symbolic link");
 
   expect(readFileAt(repo.dir, commit, "link.ts")).toBe("add.ts");
+});
+
+// The files of the example repository, in the order Git lists them.
+function exampleFiles(repo: FixtureRepo): string[] {
+  return repo.git("ls-files").split("\n");
+}
+
+test("listFilesAt lists every file of the commit, in the order of Git", () => {
+  const repo = createRepo();
+  const example = exampleFiles(repo);
+  const added = ["a.txt", "docs/tasks/T1.md", "docs/tasks/deep/x y.md"];
+  for (const path of added) repo.writeFile(path, "x\n");
+  const commit = repo.commit("Add three files");
+
+  const files = listFilesAt(repo.dir, commit);
+
+  expect(example).toContain("add.ts");
+  expect(files).toStrictEqual([...example, ...added].sort());
+});
+
+test("listFilesAt reads neither the disk nor the index", () => {
+  const repo = createRepo();
+  const example = exampleFiles(repo);
+  repo.writeFile("staged.txt", "x\n");
+  repo.git("add", "staged.txt");
+  rmSync(join(repo.dir, "add.ts"));
+
+  expect(listFilesAt(repo.dir, "HEAD")).toStrictEqual(example);
+});
+
+test("listFilesAt reads the commit it is given, not HEAD", () => {
+  const repo = createRepo();
+  const first = repo.git("rev-parse", "HEAD");
+  const example = exampleFiles(repo);
+  repo.writeFile("later.txt", "x\n");
+  repo.commit("Add a file");
+
+  expect(listFilesAt(repo.dir, first)).toStrictEqual(example);
+});
+
+test("listFilesAt gives a path with spaces and other letters as it is", () => {
+  const repo = createRepo();
+  repo.writeFile("docs/\u00F1 tarea.md", "x\n");
+  const commit = repo.commit("Add a task");
+
+  expect(listFilesAt(repo.dir, commit)).toContain("docs/\u00F1 tarea.md");
+});
+
+test("listFilesAt lists the whole tree from a folder inside", () => {
+  const repo = createRepo();
+  repo.writeFile("docs/note.txt", "x\n");
+  const commit = repo.commit("Add a folder");
+  const fromRoot = listFilesAt(repo.dir, commit);
+
+  expect(fromRoot).toContain("docs/note.txt");
+  expect(listFilesAt(join(repo.dir, "docs"), commit)).toStrictEqual(fromRoot);
+});
+
+test("listFilesAt throws for a commit that does not exist", () => {
+  const repo = createRepo();
+  const failing = (): unknown => listFilesAt(repo.dir, "nope");
+
+  expect(failing).toThrow(GitError);
+  expect(failing).toThrow("commit nope does not exist");
 });

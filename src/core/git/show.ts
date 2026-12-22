@@ -39,3 +39,26 @@ export function readFileAt(
   const content = runGit(root, ["cat-file", "blob", match[2]]).toString("utf8");
   return content.startsWith(BOM) ? content.slice(BOM.length) : content;
 }
+
+/**
+ * The path of every file of a commit, relative to the root of the repository,
+ * whatever is on disk or in the index.
+ */
+export function listFilesAt(root: string, commit: string): string[] {
+  const id = findCommit(root, commit);
+  if (id === null) {
+    throw new GitError(`commit ${commit} does not exist`);
+  }
+  const listing = decodeStrict(
+    runGit(root, [
+      "ls-tree",
+      "-r",
+      "-z",
+      "--name-only",
+      "--full-tree",
+      "--end-of-options",
+      id,
+    ]),
+  );
+  return listing.split("\0").slice(0, -1);
+}

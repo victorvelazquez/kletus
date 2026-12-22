@@ -4,4 +4,6 @@ export { groupsOf, isDocumentation, touched } from "./classify.js";
 export { readChange } from "./diff.js";
 export type { AddedLine, Change, FileChange } from "./diff.js";
 export { GitError, runGit, tryGit } from "./git.js";
-export { readFileAt } from "./show.js";
+export { currentBranch, readCommits } from "./head.js";
+export type { Commit } from "./head.js";
+export { listFilesAt, readFileAt } from "./show.js";
