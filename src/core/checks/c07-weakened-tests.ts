@@ -1,6 +1,6 @@
 // C07: a change cannot make the tests prove less, at levels 1 to 3. It blocks
-// a deleted test file and a line that skips a test without a justification.
-// It compares text, not syntax.
+// a deleted test file, a line that skips a test without a justification and
+// a bulk update of snapshots. It compares text, not syntax.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,6 +13,8 @@ import { isCommentLine, wordMarkers } from "./markers.js";
 
 const SKIP_FIX =
   "Remove it, or justify it on the same line or on the line above: kletus-exception(<author>, <YYYY-MM-DD>): <reason>.";
+
+const MAX_SNAPSHOTS = 5;
 
 type Paths = Config["paths"];
 
@@ -32,6 +34,16 @@ function goneAs(file: FileChange, paths: Paths): string | null {
     !isTest(file.path, paths)
     ? "The change renames a test file to a path that is not a test."
     : null;
+}
+
+/** A new snapshot is not an update; a renamed one counts once. */
+function updatesSnapshot(file: FileChange, paths: Paths): boolean {
+  return (
+    file.status !== "added" &&
+    [file.path, file.oldPath ?? file.path].some((path) =>
+      groupsOf(path, paths).includes("snapshots"),
+    )
+  );
 }
 
 function readLines(root: string, path: string): string[] {
@@ -115,6 +127,20 @@ export function createWeakenedTests(
       }
       // Stable: a file keeps its findings in the order they were found.
       findings.sort(byFile);
+
+      const snapshots = change.files.filter((file) =>
+        updatesSnapshot(file, paths),
+      ).length;
+      if (snapshots > MAX_SNAPSHOTS) {
+        findings.push({
+          file: null,
+          line: null,
+          rule: "snapshots-updated-in-bulk",
+          message: `The change updates ${String(snapshots)} snapshot files; more than ${String(MAX_SNAPSHOTS)} at once are not reviewed one by one.`,
+          fix: "Update only the snapshots the change needs, in smaller changes.",
+          patch: null,
+        });
+      }
 
       if (findings.length > 0) return { status: "fail", findings };
       if (exceptions === 0) return { status: "pass" };

@@ -322,6 +322,60 @@ test("the findings go by file, and by line in a file", async () => {
   );
 });
 
+// None is on disk: a snapshot is not read.
+const BULK = [
+  file("s1.snap"),
+  file("s2.snap"),
+  deleted("s3.snap"),
+  deleted("s4.snap"),
+  renamed("s5.snap", "s5.txt"),
+  renamed("s6.txt", "s6.snap"),
+];
+
+const bulk = (count: number): unknown => ({
+  file: null,
+  line: null,
+  rule: "snapshots-updated-in-bulk",
+  message: `The change updates ${String(count)} snapshot files; more than 5 at once are not reviewed one by one.`,
+  fix: "Update only the snapshots the change needs, in smaller changes.",
+  patch: null,
+});
+
+test("a bulk update of snapshots blocks, and a snapshot renamed to another counts once", async () => {
+  expect(await run(BULK)).toStrictEqual(fail(bulk(6)));
+  expect(await run([...BULK, renamed("s7.snap", "s0.snap")])).toStrictEqual(
+    fail(bulk(7)),
+  );
+});
+
+test.each(BULK.map((change, index) => [change.status, change.path, index]))(
+  "five snapshots pass with a new one and another file, without the %s %s",
+  async (_status, _path, index) => {
+    const others = [
+      file("new.snap", { status: "added" }),
+      file("src/a.ts"),
+      written("b.test.ts", [""], []),
+    ];
+
+    expect(
+      await run([...others, ...BULK.filter((_, at) => at !== index)]),
+    ).toStrictEqual(PASS);
+  },
+);
+
+test("the finding of the snapshots goes last", async () => {
+  expect(
+    await run([...BULK, deleted("old.test.ts"), ending("", SKIPPED)]),
+  ).toStrictEqual(fail(skipped(12), gone("old.test.ts"), bulk(6)));
+});
+
+test("with no test files it could not look at the snapshots either", async () => {
+  expect(await run(BULK, TODAY, { tests: [] })).toStrictEqual({
+    status: "not-covered",
+    message: "no test files are declared",
+  });
+});
+
 test.each([
   ["no test files", { tests: [] }, {}, "no test files are declared"],
   [
