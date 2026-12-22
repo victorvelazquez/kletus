@@ -220,6 +220,30 @@ test("a line that skips a test blocks, on its line", async () => {
   expect(await run([ending("", SKIPPED)])).toStrictEqual(fail(skipped(12)));
 });
 
+test.each<[string, () => FileChange, string]>([
+  [
+    "a new test file",
+    () => ({ ...ending("", SKIPPED), status: "added" }),
+    "a.test.ts",
+  ],
+  [
+    "a renamed test file, with its new path",
+    () => ({
+      ...ending("", SKIPPED, [12], "b.test.ts"),
+      status: "renamed",
+      oldPath: "a.test.ts",
+    }),
+    "b.test.ts",
+  ],
+  [
+    "a line after an added one that skips nothing",
+    () => ending("const two = 2;", SKIPPED, [11, 12]),
+    "a.test.ts",
+  ],
+])("a skipped test blocks in %s", async (_name, change, path) => {
+  expect(await run([change()])).toStrictEqual(fail(skipped(12, "", path)));
+});
+
 test("a line with two markers gives one finding, with the first of the list", async () => {
   const line = `it${ONLY}"a", () => {}); it${SKIP}"b", () => {});`;
 
