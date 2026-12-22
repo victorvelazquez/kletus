@@ -174,6 +174,26 @@ documentation.
 The command has to check what is on disk without rewriting it. With the
 `typescript` adapter it is the `format:check` script of `package.json`.
 
+## C03, the linked task
+
+C03 blocks a change that does not come from a task. A task is a Markdown
+file in a folder of `paths.tasks`, and its identifier is the name of the
+file without `.md`. A change names its task in the name of its branch: the
+identifier has to be a whole part of that name. Letter case does not
+count, and anything that is not a letter from `a` to `z` or a digit counts
+as a hyphen, so the branch `t1-12-linked-task` names the task
+`docs/tasks/T1.12.md`.
+
+| Rule             | What it found                       |
+| ---------------- | ----------------------------------- |
+| `no-linked-task` | The branch names no task            |
+| `ambiguous-task` | The branch names more than one task |
+
+The tasks are read from the base branch: a task the change itself adds
+does not count. C03 says it is not covered when `paths.tasks` is empty or
+`HEAD` is not on a branch. It does not read what the task says. C03 runs
+at levels 1 to 3.
+
 ## C04, the lint, and C05, the types
 
 C04 runs `commands.lint` and C05 runs `commands.typecheck`, the way C02

@@ -5,6 +5,7 @@ test("the real checks, in the order they run", () => {
   expect(CHECKS.map((check) => check.id)).toEqual([
     "C01",
     "C02",
+    "C03",
     "C04",
     "C05",
     "C06",
