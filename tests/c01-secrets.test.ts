@@ -9,9 +9,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { afterAll, afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
+  type Check,
   type CheckContext,
   type CheckOutcome,
   createSecrets,
@@ -19,7 +20,14 @@ import {
   secrets,
 } from "../src/core/checks/index.js";
 import { parseConfig } from "../src/core/config/index.js";
-import type { FileChange } from "../src/core/git/index.js";
+import { GitError } from "../src/core/git/index.js";
+import type { Base, FileChange } from "../src/core/git/index.js";
+import {
+  createFixtureRepo,
+  useCleanGitConfig,
+} from "./helpers/fixture-repo.ts";
+
+useCleanGitConfig();
 
 // Every test that reaches the scanner starts a process.
 vi.setConfig({ testTimeout: 15_000 });
@@ -51,7 +59,26 @@ const scratch = realpathSync(mkdtempSync(join(tmpdir(), "kletus-c01-tmp-")));
 const tools = realpathSync(mkdtempSync(join(tmpdir(), "kletus-c01-tools-")));
 const logPath = join(tools, "log.json");
 
+// A repository whose main branch got its rules in the second commit and
+// emptied them in the third, with other rules on disk.
+const repo = createFixtureRepo("repo-ts");
+const first = repo.git("rev-parse", "HEAD");
+repo.writeFile(".gitleaks.toml", "base rules\n");
+const second = repo.commit("Add the rules");
+repo.writeFile(".gitleaks.toml", "");
+const third = repo.commit("Empty the rules");
+repo.writeFile(".gitleaks.toml", "disk rules\n");
+
+const COMMIT = "3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1";
+
+// Each base has, where the branch left it, what its tip does not.
+const NO_RULES: Base = { ref: "main", commit: first, mergeBase: second };
+const RULES: Base = { ref: "main", commit: second, mergeBase: first };
+const EMPTY_RULES: Base = { ref: "main", commit: third, mergeBase: second };
+const MISSING: Base = { ref: "main", commit: COMMIT, mergeBase: second };
+
 afterAll(() => {
+  repo.cleanup();
   rmSync(scratch, { recursive: true, force: true });
   rmSync(tools, { recursive: true, force: true });
 });
@@ -98,14 +125,12 @@ function file(
   };
 }
 
-const COMMIT = "3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1";
-
-function context(files: FileChange[]): CheckContext {
+function context(files: FileChange[], base = NO_RULES): CheckContext {
   const result = parseConfig('{ "branches": { "production": "main" } }');
   if (!result.ok) throw new Error("the configuration is not valid");
   return {
-    root: tools,
-    base: { ref: "main", commit: COMMIT, mergeBase: COMMIT },
+    root: repo.dir,
+    base,
     config: result.config,
     change: { files },
   };
@@ -113,10 +138,11 @@ function context(files: FileChange[]): CheckContext {
 
 async function run(
   files: FileChange[],
-  check = createSecrets({ command: SCANNER }),
-  signal = new AbortController().signal,
+  options: { check?: Check; signal?: AbortSignal; base?: Base } = {},
 ): Promise<CheckOutcome> {
-  return await check.run(context(files), signal);
+  const check = options.check ?? createSecrets({ command: SCANNER });
+  const signal = options.signal ?? new AbortController().signal;
+  return await check.run(context(files, options.base), signal);
 }
 
 function finding(path: string, line: number, rule = "fake-rule"): unknown {
@@ -210,8 +236,11 @@ test.each<[string, FileChange[]]>([
   ["a binary file", [file("a.png", [], { status: "added", binary: true })]],
   ["a deleted file", [file("a.txt", [], { status: "deleted", deleted: 2 })]],
 ])("with %s it passes without calling the scanner", async (_name, files) => {
-  expect(await run(files)).toEqual({ status: "pass" });
-  expect(log()).toBeNull();
+  // Nor does it read the base: one that does not exist is not an error.
+  for (const base of [RULES, MISSING]) {
+    expect(await run(files, { base })).toEqual({ status: "pass" });
+    expect(log()).toBeNull();
+  }
 });
 
 test("added lines with nothing in them pass", async () => {
@@ -223,7 +252,7 @@ test("added lines with nothing in them pass", async () => {
 
 test("without gitleaks it could not look", async () => {
   const check = createSecrets({ command: ["kletus-no-such-program"] });
-  expect(await run([file("a.txt", [[1, "LEAK"]])], check)).toEqual({
+  expect(await run([file("a.txt", [[1, "LEAK"]])], { check })).toEqual({
     status: "not-covered",
     message: "gitleaks is not installed",
   });
@@ -236,13 +265,14 @@ test("secrets is C01 and runs gitleaks at every level", async () => {
     const [first] = await runChecks([secrets], context([]), level);
     expect(first?.effect).toBe("block");
   }
-  // A program called gitleaks, alone in the PATH, that finds nothing.
-  writeFileSync(join(tools, "gitleaks"), "#!/bin/sh\nexit 0\n");
+  // A program called gitleaks, first in the PATH, that finds nothing and
+  // leaves a file to say that it ran. Git is further on in the PATH.
+  writeFileSync(join(tools, "gitleaks"), '#!/bin/sh\ntouch "$0.ran"\n');
   chmodSync(join(tools, "gitleaks"), 0o755);
-  vi.stubEnv("PATH", tools);
-  expect(await run([file("a.txt", [[1, "LEAK"]])], secrets)).toEqual({
-    status: "pass",
-  });
+  vi.stubEnv("PATH", `${tools}${delimiter}${process.env["PATH"] ?? ""}`);
+  const files = [file("a.txt", [[1, "LEAK"]])];
+  expect(await run(files, { check: secrets })).toEqual({ status: "pass" });
+  expect(existsSync(join(tools, "gitleaks.ran"))).toBe(true);
 });
 
 test("whoever writes the change cannot loosen it", async () => {
@@ -257,12 +287,40 @@ test("whoever writes the change cannot loosen it", async () => {
   expect(env).toContain("FAKE_SCANNER_LOG");
 });
 
+// The scanner writes the reason with blanks around it, and a report that
+// could be read: only the code says that it is an error.
 test.each([
   ["EXIT 1 bad config", "gitleaks ended with code 1: bad config"],
   ["EXIT 1", "gitleaks ended with code 1"],
+  ["EXIT 126", "gitleaks ended with code 126"],
 ])("an unexpected exit code is an error: %s", async (row, message) => {
   const files = [file("a.txt", [[1, row]])];
-  await expect(run(files)).rejects.toThrow(new Error(message));
+  // With rules, the file of the rules is written by then: it is not left.
+  await expect(run(files, { base: RULES })).rejects.toThrow(new Error(message));
+});
+
+test("the rules are those of the tip of the base branch", async () => {
+  await run([file("a.txt", [[1, "clean"]])], { base: RULES });
+  const { args = [], cwd, config } = log() ?? {};
+  expect(args.slice(0, -2)).toEqual(ARGS);
+  expect(args.at(-2)).toBe("--config");
+  // The file is in the folder of the scanner, with what the base has.
+  expect(dirname(args.at(-1) ?? "")).toBe(cwd);
+  expect(config).toBe("base rules\n");
+});
+
+test("rules with nothing in them are still the rules", async () => {
+  await run([file("a.txt", [[1, "clean"]])], { base: EMPTY_RULES });
+  expect(log()?.args.at(-2)).toBe("--config");
+  expect(log()?.config).toBe("");
+});
+
+test("a base that does not exist is an error", async () => {
+  const files = [file("a.txt", [[1, "LEAK"]])];
+  await expect(run(files, { base: MISSING })).rejects.toThrow(
+    new GitError(`commit ${COMMIT} does not exist`),
+  );
+  expect(log()).toBeNull();
 });
 
 test.each([
@@ -293,7 +351,7 @@ test.each([
 
 test("a scanner that is stopped is an error, not a missing gitleaks", async () => {
   const files = [file("a.txt", [[1, "LEAK"]])];
-  await expect(run(files, undefined, AbortSignal.abort())).rejects.toThrow(
+  await expect(run(files, { signal: AbortSignal.abort() })).rejects.toThrow(
     `${process.execPath} was stopped`,
   );
 });
