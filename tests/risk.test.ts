@@ -283,6 +283,15 @@ test("a file that no list of paths names is level 2", () => {
   );
 });
 
+test("a file that is only a snapshot is not of an unknown type", () => {
+  const declared = { paths: { snapshots: ["**/*.snap"] } };
+
+  expect(risk([file("a.snap")], declared)).toEqual(expected(1, ["code"]));
+  expect(risk([file("a.snapshot")], declared)).toEqual(
+    expected(2, ["unknown-file-type", "a.snapshot"]),
+  );
+});
+
 test("the engine knows the files that matter in every repository", () => {
   const fixed: [SignalName, string][] = [
     ["gate-config", "kletus.json"],

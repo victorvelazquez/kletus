@@ -96,6 +96,21 @@ test("a list is the one of the adapter, of the profiles and of the repository, w
   expect(result.paths.source).toEqual([]);
 });
 
+test("an adapter gives the snapshots like any other list of paths", () => {
+  const snapper: Adapter = {
+    name: "snapper",
+    defaults: () => ({ commands: {}, paths: { snapshots: ["snap/**"] } }),
+  };
+
+  const result = applyExtensions(
+    config({ adapter: "snapper", paths: { snapshots: ["own.snap"] } }),
+    { adapters: [snapper], profiles: [] },
+    noFile,
+  );
+
+  expect(result.paths.snapshots).toEqual(["snap/**", "own.snap"]);
+});
+
 test.each([
   ["a folder", { "apps/api": ["vault"] }, ["apps/api/db/**"]],
   ["the root", { ".": ["vault"] }, ["db/**"]],
@@ -211,6 +226,8 @@ test("the rest of the configuration does not change", () => {
     adapter: "fake",
     profiles: { "apps/api": ["vault"] },
     paths: { tests: ["own/**"] },
+    checks: { notApplicable: ["C05"] },
+    markers: { testSkip: ["@Disabled"] },
   });
   const before = structuredClone(declared);
 
@@ -221,6 +238,9 @@ test("the rest of the configuration does not change", () => {
   expect(result.limits).toEqual({ changedLines: 100 });
   expect(result.adapter).toBe("fake");
   expect(result.profiles).toEqual({ "apps/api": ["vault"] });
+  expect(result.checks).toEqual({ notApplicable: ["C05"] });
+  expect(result.markers).toEqual(before.markers);
+  expect(result.markers.testSkip).toEqual(["@Disabled"]);
   expect(declared).toEqual(before);
 });
 
