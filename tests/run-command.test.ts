@@ -131,6 +131,31 @@ test("output that is not valid UTF-8 does not fail", async () => {
   expect(result.stdout).toBe("a\uFFFDb");
 });
 
+test("the joint output keeps the order in which both outputs arrived", async () => {
+  const result = await runCommand(
+    node(
+      `process.stdout.write("o1");
+      setTimeout(() => process.stderr.write("e"), 300);
+      setTimeout(() => process.stdout.write("o2"), 600);`,
+    ),
+    options(),
+  );
+
+  expect(result.output).toBe("o1eo2");
+});
+
+test("a character split between two writes arrives whole", async () => {
+  const result = await runCommand(
+    node(
+      `process.stdout.write(Buffer.from([0xc3]));
+      setTimeout(() => process.stdout.write(Buffer.from([0xa9])), 300);`,
+    ),
+    options(),
+  );
+
+  expect(result.stdout).toBe("\u00e9");
+});
+
 test("runs in the folder it is given", async () => {
   const result = await runCommand(
     node(`process.stdout.write(process.cwd());`),
@@ -382,6 +407,32 @@ test("past the limit, the program is stopped once", async () => {
   await gone(program ?? 0);
   // Long enough for the second output to be read.
   await new Promise((resolve) => setTimeout(resolve, 200));
+
+  expect(error).toMatchObject({
+    message: `${NODE} wrote more than 1000 bytes`,
+  });
+  expect(kill.mock.calls.filter((call) => call[1] === "SIGKILL")).toEqual([
+    [-(program ?? 0), "SIGKILL"],
+  ]);
+});
+
+test("aborting right after going past the limit kills nothing more", async () => {
+  const controller = new AbortController();
+  const kill = vi.spyOn(process, "kill");
+  const error = await failure(
+    runCommand(
+      node(
+        `const pids = [process.pid];
+        ${SAVE_PIDS}
+        process.stdout.write("a".repeat(2000));
+        ${WAIT}`,
+        pidFile,
+      ),
+      { cwd: dir, signal: controller.signal, maxBytes: 1000 },
+    ),
+  );
+  controller.abort();
+  const [program] = await savedPids();
 
   expect(error).toMatchObject({
     message: `${NODE} wrote more than 1000 bytes`,
