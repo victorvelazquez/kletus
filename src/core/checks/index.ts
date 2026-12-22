@@ -19,6 +19,7 @@ export {
   isCommentLine,
   wordMarkers,
 } from "./markers.js";
+export { printable } from "./printable.js";
 export { relatedTests } from "./related-tests.js";
 export type { RelatedTests } from "./related-tests.js";
 export { CommandError, runCommand } from "./run-command.js";
@@ -27,6 +28,7 @@ export { DEFAULT_TIMEOUT_MS, runChecks } from "./runner.js";
 
 import { createSecrets, secrets } from "./c01-secrets.js";
 import { format } from "./c02-format.js";
+import { linkedTask } from "./c03-linked-task.js";
 import { lint } from "./c04-lint.js";
 import { types } from "./c05-types.js";
 import { affectedTests } from "./c06-affected-tests.js";
@@ -44,6 +46,7 @@ export {
   createWeakenedTests,
   exceptions,
   format,
+  linkedTask,
   lint,
   secrets,
   types,
@@ -54,6 +57,7 @@ export {
 export const CHECKS: readonly Check[] = [
   secrets,
   format,
+  linkedTask,
   lint,
   types,
   affectedTests,
