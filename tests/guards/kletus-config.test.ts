@@ -86,7 +86,7 @@ test("the configuration of this repository is valid and is the expected one", ()
     },
     limits: { changedLines: 600 },
     risk: { level2: [], level3: PROTECTED.map(([pattern]) => pattern) },
-    checks: { notApplicable: [] },
+    checks: { notApplicable: ["C03"] },
     markers: {
       testCase: [],
       testSkip: [],
