@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { runCheck } from "../src/core/commands/check.js";
 import { exitCode } from "../src/core/report/index.js";
+import { OTHER_CHECKS } from "./helpers/config.ts";
 import {
   createFixtureRepo,
   type FixtureRepo,
@@ -18,7 +19,11 @@ import {
 
 useCleanGitConfig();
 
-const MINIMAL = { branches: { production: "main" } };
+// Only C09 runs: the other checks are declared not applicable.
+const MINIMAL = {
+  branches: { production: "main" },
+  checks: { notApplicable: OTHER_CHECKS },
+};
 
 const open: FixtureRepo[] = [];
 const folders: string[] = [];
@@ -59,6 +64,7 @@ function createRepo(config?: unknown): FixtureRepo {
 /** main declares a staging branch, develop, which is 400 lines ahead of it. */
 function createStagingRepo(): FixtureRepo {
   const repo = createRepo({
+    ...MINIMAL,
     branches: { production: "main", staging: "develop" },
   });
   repo.git("switch", "--quiet", "--create", "develop", "main");
@@ -105,6 +111,7 @@ test("blocks a committed change above the limit", async () => {
         { name: "unknown-file-type", level: 2, files: ["big.txt"] },
       ],
     },
+    notApplicable: OTHER_CHECKS,
     checks: [
       {
         id: "C09",
@@ -164,6 +171,48 @@ test("a change cannot lower its own risk level", async () => {
       { name: "gate-config", level: 3, files: ["kletus.json"] },
     ],
   });
+});
+
+test("a check the base declares not applicable does not run, whatever the change declares", async () => {
+  const repo = createRepo({
+    ...MINIMAL,
+    checks: { notApplicable: [...OTHER_CHECKS, "C09"] },
+  });
+  writeConfig(repo, MINIMAL);
+  repo.writeFile("big.txt", lines(601));
+  repo.commit("Add 601 lines and stop declaring C09");
+
+  const report = await runCheck({ cwd: repo.dir, base: null });
+
+  expect(report.result).toBe("pass");
+  expect(report.config).toBe("base");
+  expect(report.checks).toEqual([]);
+  expect(report.notApplicable).toEqual([...OTHER_CHECKS, "C09"]);
+});
+
+test("a change cannot declare a check not applicable for itself", async () => {
+  const repo = createRepo(MINIMAL);
+  writeConfig(repo, {
+    ...MINIMAL,
+    checks: { notApplicable: [...OTHER_CHECKS, "C09"] },
+  });
+  repo.writeFile("big.txt", lines(601));
+  repo.commit("Add 601 lines and declare C09 not applicable");
+
+  const report = await runCheck({ cwd: repo.dir, base: null });
+
+  expect(report.result).toBe("blocked");
+  expect(report.notApplicable).toEqual(OTHER_CHECKS);
+  expect(report.findings).toEqual([finding(603)]);
+});
+
+test("a command that could not start lists no check as not applicable", async () => {
+  const repo = createRepo(MINIMAL);
+
+  const report = await runCheck({ cwd: repo.dir, base: "missing" });
+
+  expect(report.result).toBe("incomplete");
+  expect(report.notApplicable).toEqual([]);
 });
 
 test("lets a small change pass", async () => {
@@ -387,7 +436,10 @@ test("outside a repository, is incomplete with a Git error", async () => {
 });
 
 test("a base that does not exist is a Git error", async () => {
-  const repo = createRepo({ branches: { production: "release" } });
+  const repo = createRepo({
+    ...MINIMAL,
+    branches: { production: "release" },
+  });
   const declared = await runCheck({ cwd: repo.dir, base: null });
   const explicit = await runCheck({ cwd: repo.dir, base: "missing" });
 

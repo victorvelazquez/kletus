@@ -55,6 +55,9 @@ export function renderText(report: Report): string {
       `Not covered: ${notCovered.map((check) => check.id).join(", ")}`,
     );
   }
+  if (report.notApplicable.length > 0) {
+    lines.push(`Not applicable: ${report.notApplicable.join(", ")}`);
+  }
   for (const finding of report.findings) {
     let place = "";
     if (finding.file !== null) {

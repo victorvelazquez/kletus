@@ -18,6 +18,7 @@ export const EXAMPLE_REPORT: Report = {
     level: 2,
     signals: [{ name: "change-too-large", level: 2, files: [] }],
   },
+  notApplicable: [],
   checks: [
     {
       id: "C09",

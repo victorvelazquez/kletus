@@ -21,6 +21,8 @@ export interface Report {
   config: "base" | "worktree" | null;
   /** The risk level of the change; null when the command could not start. */
   risk: Risk | null;
+  /** The checks the repository declares not applicable, as it lists them. */
+  notApplicable: string[];
   checks: {
     id: string;
     name: string;
@@ -69,6 +71,7 @@ export function buildReport(input: {
   base: Base;
   config: "base" | "worktree";
   risk: Risk;
+  notApplicable: readonly string[];
   runs: readonly CheckRun[];
 }): Report {
   return {
@@ -79,6 +82,7 @@ export function buildReport(input: {
     base: copyBase(input.base),
     config: input.config,
     risk: copyRisk(input.risk),
+    notApplicable: [...input.notApplicable],
     checks: input.runs.map((run) => ({
       id: run.id,
       name: run.name,
@@ -104,6 +108,7 @@ export function failureReport(
     base: base === undefined ? null : copyBase(base),
     config: null,
     risk: null,
+    notApplicable: [],
     checks: [],
     findings: [],
   };

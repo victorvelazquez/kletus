@@ -274,6 +274,24 @@ test("only the checks of the level run", async () => {
   expect(calls).toBe(1);
 });
 
+test("a check the configuration declares not applicable does not run", async () => {
+  const called: string[] = [];
+  const checks = ["T01", "T02", "T03"].map((id) =>
+    check(id, () => {
+      called.push(id);
+      return PASS;
+    }),
+  );
+  // T02 is not an identifier the configuration file accepts: by hand.
+  const config = defaultConfig();
+  config.checks.notApplicable = ["T02"];
+
+  const runs = await runChecks(checks, { ...CONTEXT, config }, 3);
+
+  expect(runs.map((run) => run.id)).toEqual(["T01", "T03"]);
+  expect(called).toEqual(["T01", "T03"]);
+});
+
 test("the effect comes from the check and the level", async () => {
   const failing = check(
     "T01",

@@ -8,6 +8,7 @@ import type {
   Extensions,
   Profile,
 } from "../src/core/extensions/index.js";
+import { OTHER_CHECKS } from "./helpers/config.ts";
 import {
   createFixtureRepo,
   type FixtureRepo,
@@ -16,7 +17,11 @@ import {
 
 useCleanGitConfig();
 
-const MINIMAL = { branches: { production: "main" } };
+// Only C09 runs: the other checks are declared not applicable.
+const MINIMAL = {
+  branches: { production: "main" },
+  checks: { notApplicable: OTHER_CHECKS },
+};
 
 /** What a repository in Python declares by hand, with the generic adapter. */
 const PYTHON = {
