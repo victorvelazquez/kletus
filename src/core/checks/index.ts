@@ -18,10 +18,26 @@ export { DEFAULT_TIMEOUT_MS, runChecks } from "./runner.js";
 
 import { createSecrets, secrets } from "./c01-secrets.js";
 import { format } from "./c02-format.js";
+import { lint } from "./c04-lint.js";
+import { types } from "./c05-types.js";
 import { changeSize, countedLines } from "./c09-change-size.js";
 import type { Check } from "./contract.js";
 
-export { changeSize, countedLines, createSecrets, format, secrets };
+export {
+  changeSize,
+  countedLines,
+  createSecrets,
+  format,
+  lint,
+  secrets,
+  types,
+};
 
 /** The real checks, in the order they run. */
-export const CHECKS: readonly Check[] = [secrets, format, changeSize];
+export const CHECKS: readonly Check[] = [
+  secrets,
+  format,
+  lint,
+  types,
+  changeSize,
+];

@@ -175,6 +175,17 @@ documentation.
 The command has to check what is on disk without rewriting it. With the
 `typescript` adapter it is the `format:check` script of `package.json`.
 
+## C04, the lint, and C05, the types
+
+C04 runs `commands.lint` and C05 runs `commands.typecheck`, the way C02
+runs the formatting: each blocks when its command ends with a code other
+than 0. Both run at levels 1 to 3, with a time limit of two minutes.
+
+Kletus keeps no list of banned patterns. A pattern a repository wants to
+ban is a rule of its own lint. The lint reads the whole file, so it also
+catches what a change leaves behind by deleting lines, such as an empty
+block.
+
 ## C09, the size of the change
 
 C09 blocks a change that adds and removes more lines than
