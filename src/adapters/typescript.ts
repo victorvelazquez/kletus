@@ -1,9 +1,14 @@
 // The adapter of a repository written in TypeScript or JavaScript that uses
-// npm or pnpm. It gives the usual groups of paths, the commands that the
-// scripts of the root package.json declare, and the command that runs only
-// the tests related to a change when the repository uses Vitest.
+// npm or pnpm. It gives the usual groups of paths, the markers of tests and
+// of exceptions, the commands that the scripts of the root package.json
+// declare, and the command that runs only the tests related to a change when
+// the repository uses Vitest.
 
-import type { CommandName, PathGroup } from "../core/config/index.js";
+import type {
+  CommandName,
+  MarkerKind,
+  PathGroup,
+} from "../core/config/index.js";
 import type { Adapter, ReadFile } from "../core/extensions/index.js";
 
 const ENDINGS = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
@@ -19,7 +24,9 @@ function paths(): Partial<Record<PathGroup, string[]>> {
       ]),
       "**/__tests__/**",
       "**/__snapshots__/**",
+      "**/*.snap",
     ],
+    snapshots: ["**/__snapshots__/**", "**/*.snap"],
     manifests: ["**/package.json", "**/pnpm-workspace.yaml"],
     lockfiles: ["**/package-lock.json", "**/pnpm-lock.yaml"],
     toolConfig: [
@@ -32,6 +39,42 @@ function paths(): Partial<Record<PathGroup, string[]>> {
       "**/vitest.workspace.*",
       "**/turbo.json",
     ],
+  };
+}
+
+/** The texts that the checks of tests and of exceptions look for. */
+function markers(): Record<MarkerKind, string[]> {
+  return {
+    // With the dot, a skipped test and a table of tests still count as tests.
+    testCase: ["it(", "it.", "test(", "test.", "xit(", "xtest("],
+    testSkip: [
+      ".skip(",
+      ".skip.",
+      ".skipIf(",
+      ".todo(",
+      ".only(",
+      "xit(",
+      "xtest(",
+      "xdescribe(",
+    ],
+    assertion: [
+      "expect(",
+      "expect.",
+      "assert(",
+      "assert.",
+      "expectTypeOf(",
+      "assertType(",
+    ],
+    suppression: [
+      "eslint-disable",
+      "oxlint-disable",
+      "biome-ignore",
+      "prettier-ignore",
+      "@ts-ignore",
+      "@ts-expect-error",
+      "@ts-nocheck",
+    ],
+    typeCast: ["as any", "as unknown as"],
   };
 }
 
@@ -82,7 +125,9 @@ export const typescript: Adapter = {
   defaults(read) {
     const commands: Partial<Record<CommandName, string[]>> = {};
     const manager = packageManager(read);
-    if (manager === null) return { commands, paths: paths() };
+    if (manager === null) {
+      return { commands, paths: paths(), markers: markers() };
+    }
 
     const manifest = readManifest(read);
     const scripts = fields(manifest.scripts);
@@ -104,6 +149,6 @@ export const typescript: Adapter = {
         "{files}",
       ];
     }
-    return { commands, paths: paths() };
+    return { commands, paths: paths(), markers: markers() };
   },
 };
