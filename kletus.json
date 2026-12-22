@@ -1,4 +1,26 @@
 {
   "branches": { "production": "main" },
-  "paths": { "lockfiles": ["package-lock.json"] }
+  "adapter": "typescript",
+  "risk": {
+    "level3": [
+      ".github/**",
+      "AGENTS.md",
+      "eslint.config.js",
+      "eslint.boundaries.js",
+      "tsconfig.json",
+      "tsconfig.build.json",
+      "vitest.config.ts",
+      ".prettierrc.json",
+      "package.json",
+      "package-lock.json",
+      ".npmrc",
+      ".nvmrc",
+      ".gitleaks.toml",
+      "scripts/**",
+      "LICENSE",
+      "SECURITY.md",
+      "tests/guards/**",
+      "kletus.json"
+    ]
+  }
 }
