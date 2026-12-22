@@ -209,10 +209,11 @@ C07 blocks a change that makes the tests prove less. It reads the files of
 `paths.tests` with the markers the adapter gives or the repository
 declares in `markers`.
 
-| Rule                | What the change does                                                 |
-| ------------------- | -------------------------------------------------------------------- |
-| `test-file-deleted` | Deletes a test file, or renames it to a path that is not a test      |
-| `test-skipped`      | Adds a line with a marker of `markers.testSkip` and no justification |
+| Rule                        | What the change does                                                 |
+| --------------------------- | -------------------------------------------------------------------- |
+| `test-file-deleted`         | Deletes a test file, or renames it to a path that is not a test      |
+| `test-skipped`              | Adds a line with a marker of `markers.testSkip` and no justification |
+| `snapshots-updated-in-bulk` | Changes or deletes more than five files of `paths.snapshots`         |
 
 C07 compares text, not syntax. A marker that starts with a letter does not
 count inside a longer word: `it(` does not count in `submit(`. A line that
