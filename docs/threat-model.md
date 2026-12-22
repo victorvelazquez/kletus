@@ -19,7 +19,7 @@ are) and `done` (all are).
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------- | ------- |
 | The agent loosens the rules to pass                         | The gate judges with the configuration of the base branch, and every change to those paths is risk level 3        | T2.1, T2.4           | pending |
 | The agent weakens tests or disables rules                   | Checks C07 and C08                                                                                                | T1.10, T1.11         | pending |
-| A secret reaches the repository                             | Scanning on the developer machine and in CI                                                                       | T1.8, T0.5           | partial |
+| A secret reaches the repository                             | Scanning on the developer machine and in CI                                                                       | T1.8, T0.5           | done    |
 | A made-up or malicious dependency                           | Check C10                                                                                                         | T1.13                | pending |
 | Code in the pull request steals CI credentials              | The job that runs code from the pull request has no credentials                                                   | T2.6                 | pending |
 | A check does not run and nobody notices                     | Fail closed: what did not run does not pass                                                                       | T2.2, SA3.4          | pending |

@@ -24,4 +24,4 @@ import type { Check } from "./contract.js";
 export { changeSize, countedLines, createSecrets, format, secrets };
 
 /** The real checks, in the order they run. */
-export const CHECKS: readonly Check[] = [format, changeSize];
+export const CHECKS: readonly Check[] = [secrets, format, changeSize];
