@@ -26,6 +26,7 @@ export const EXAMPLE_REPORT: Report = {
       effect: "block",
       status: "fail",
       message: null,
+      output: null,
     },
   ],
   findings: [

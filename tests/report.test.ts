@@ -70,7 +70,8 @@ const EXAMPLE_JSON = `{
       "name": "change-size",
       "effect": "block",
       "status": "fail",
-      "message": null
+      "message": null,
+      "output": null
     }
   ],
   "findings": [
@@ -113,11 +114,12 @@ function run(
   status: CheckStatus,
   message: string | null = null,
   findings: Finding[] = [],
+  output: string | null = null,
 ): CheckRun {
   if (status === "fail" && findings.length === 0) {
     findings = [finding(id, effect, "test-rule", null, null)];
   }
-  return { id, name: `name-${id}`, effect, status, message, findings };
+  return { id, name: `name-${id}`, effect, status, message, output, findings };
 }
 
 function report(runs: readonly CheckRun[]) {
@@ -138,6 +140,7 @@ const EXAMPLE_RUNS: CheckRun[] = [
     effect: "block",
     status: "fail",
     message: null,
+    output: null,
     findings: EXAMPLE_REPORT.findings,
   },
 ];
@@ -216,6 +219,7 @@ test("the report carries every check and the findings in their order", () => {
         effect: "warn",
         status: "fail",
         message: null,
+        output: null,
       },
       {
         id: "C02",
@@ -223,6 +227,7 @@ test("the report carries every check and the findings in their order", () => {
         effect: "block",
         status: "not-covered",
         message: "no tool",
+        output: null,
       },
       {
         id: "C03",
@@ -230,6 +235,7 @@ test("the report carries every check and the findings in their order", () => {
         effect: "block",
         status: "fail",
         message: null,
+        output: null,
       },
     ],
     findings: [first, second],
@@ -321,6 +327,7 @@ test("the JSON output lists the checks that were not covered", () => {
       effect: "block",
       status: "not-covered",
       message: "no test command is declared",
+      output: null,
     },
     {
       id: "C07",
@@ -328,6 +335,7 @@ test("the JSON output lists the checks that were not covered", () => {
       effect: "block",
       status: "not-covered",
       message: "no test files are declared",
+      output: null,
     },
   ]);
 });
@@ -343,6 +351,88 @@ test("the text output of the example report", () => {
       "C09 change-too-large",
       "  The change has 742 counted lines; the limit is 600.",
       "  Fix: Split the change into smaller pull requests.",
+      "",
+    ].join("\n"),
+  );
+});
+
+test("the report carries the output of a check, and the text writes it after the findings", () => {
+  const built = report([
+    run("C02", "block", "fail", null, [], "bad.ts\n\n  worse.ts"),
+    run("C09", "block", "pass"),
+  ]);
+
+  expect(built.checks).toEqual([
+    {
+      id: "C02",
+      name: "name-C02",
+      effect: "block",
+      status: "fail",
+      message: null,
+      output: "bad.ts\n\n  worse.ts",
+    },
+    {
+      id: "C09",
+      name: "name-C09",
+      effect: "block",
+      status: "pass",
+      message: null,
+      output: null,
+    },
+  ]);
+  expect(renderText(built)).toBe(
+    [
+      "kletus check: blocked",
+      "Base: upstream/main (3f2a9c1), configuration from the base branch",
+      "Risk: level 1 (code)",
+      "C02 name-C02: fail",
+      "C09 name-C09: pass",
+      "",
+      "C02 test-rule",
+      "  Message of test-rule.",
+      "  Fix: Fix of test-rule.",
+      "",
+      "C02 name-C02 output:",
+      "  bad.ts",
+      "  ",
+      "    worse.ts",
+      "",
+    ].join("\n"),
+  );
+});
+
+test("the text writes one block per output, in the order of the checks", () => {
+  const built = report([
+    run("C02", "block", "pass"),
+    run("C04", "block", "fail", null, [], "a.js"),
+    run("C05", "block", "pass"),
+    run("C06", "warn", "fail", null, [], "b.ts\nc.ts"),
+  ]);
+
+  expect(renderText(built)).toBe(
+    [
+      "kletus check: blocked",
+      "Base: upstream/main (3f2a9c1), configuration from the base branch",
+      "Risk: level 1 (code)",
+      "C02 name-C02: pass",
+      "C04 name-C04: fail",
+      "C05 name-C05: pass",
+      "C06 name-C06: fail (warning)",
+      "",
+      "C04 test-rule",
+      "  Message of test-rule.",
+      "  Fix: Fix of test-rule.",
+      "",
+      "C06 test-rule",
+      "  Message of test-rule.",
+      "  Fix: Fix of test-rule.",
+      "",
+      "C04 name-C04 output:",
+      "  a.js",
+      "",
+      "C06 name-C06 output:",
+      "  b.ts",
+      "  c.ts",
       "",
     ].join("\n"),
   );

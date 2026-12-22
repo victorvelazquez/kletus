@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { ADAPTERS } from "../src/adapters/index.js";
 import { run } from "../src/cli.js";
 import { runCheck } from "../src/core/commands/check.js";
@@ -43,6 +43,7 @@ const open: FixtureRepo[] = [];
 const folders: string[] = [];
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const repo of open.splice(0)) repo.cleanup();
   for (const folder of folders.splice(0)) {
     rmSync(folder, { recursive: true, force: true });
@@ -138,16 +139,14 @@ test("when --base is repeated, the last one counts", async () => {
 });
 
 test("without a folder, check runs in the current one", async () => {
+  const cwd = createRepo(5).dir;
+  vi.spyOn(process, "cwd").mockReturnValue(cwd);
+
   const result = await run(["check", "--json"]);
 
+  expect(JSON.parse(result.stdout)).toMatchObject({ result: "pass" });
   expect(result.stdout).toBe(
-    renderJson(
-      await runCheck({
-        cwd: process.cwd(),
-        base: null,
-        extensions: EXTENSIONS,
-      }),
-    ),
+    renderJson(await runCheck({ cwd, base: null, extensions: EXTENSIONS })),
   );
 });
 

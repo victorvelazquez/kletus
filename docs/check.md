@@ -5,8 +5,8 @@ compares what is on disk with the base branch, runs the fast checks and
 prints what it found. It does not fetch anything from the network, and it
 does not change your files, your commits or what you have staged.
 
-This is a first version. It runs one check, C09, the size of the change. The
-other fast checks arrive with the rest of milestone 1 of the
+This is a first version. It runs the checks this document describes. The
+fast checks that are missing arrive with the rest of milestone 1 of the
 [roadmap](roadmap.md).
 
 ## Usage
@@ -63,7 +63,8 @@ that names the key.
 
 `branches.staging` cannot name the same branch as `branches.production`. A
 command is a list, such as `["npm", "run", "lint"]`, and runs without a
-shell. No check uses the commands yet.
+shell. It runs in the root of the repository. A check whose command is not
+declared cannot look, and ends as `not-covered`.
 
 `adapter` and `profiles` are explained in
 [Adapters and profiles](adapters.md). They add to the lists of `paths` and
@@ -144,6 +145,15 @@ off a check for itself.
 
 An identifier that names no check is accepted and changes nothing.
 
+## C02, the formatting
+
+C02 runs `commands.format` and blocks when the command ends with a code
+other than 0. It runs at every level, also on a change that only touches
+documentation.
+
+The command has to check what is on disk without rewriting it. With the
+`typescript` adapter it is the `format:check` script of `package.json`.
+
 ## C09, the size of the change
 
 C09 blocks a change that adds and removes more lines than
@@ -189,7 +199,8 @@ With `--json`, the report goes to standard output in this form:
       "name": "change-size",
       "effect": "block",
       "status": "fail",
-      "message": null
+      "message": null,
+      "output": null
     }
   ],
   "findings": [
@@ -210,6 +221,9 @@ With `--json`, the report goes to standard output in this form:
 Each check ends in one of four states: `pass`, `fail`, `error` or
 `not-covered`, which means the check applied and could not look. A finding
 always has the same eight fields; the ones that do not apply are `null`.
+
+A check that runs a command and fails carries in `output` the last 100
+lines the command wrote. In any other case `output` is `null`.
 
 | Result       | Meaning                                                                      | Exit code |
 | ------------ | ---------------------------------------------------------------------------- | --------- |

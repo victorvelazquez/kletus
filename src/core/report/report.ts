@@ -29,6 +29,8 @@ export interface Report {
     effect: Effect;
     status: CheckStatus;
     message: string | null;
+    /** The end of what the command of a failed check wrote. */
+    output: string | null;
   }[];
   findings: Finding[];
 }
@@ -89,6 +91,7 @@ export function buildReport(input: {
       effect: run.effect,
       status: run.status,
       message: run.message,
+      output: run.output,
     })),
     findings: input.runs.flatMap((run) => run.findings),
   };

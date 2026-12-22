@@ -88,6 +88,7 @@ test("a failing check produces a finding with every field, in the order of the t
       effect: "block",
       status: "fail",
       message: null,
+      output: null,
       findings: [
         {
           check: "T01",
@@ -249,9 +250,23 @@ test("a check that fails without findings is an error", async () => {
       effect: "block",
       status: "error",
       message: "failed without findings",
+      output: null,
       findings: [],
     },
   ]);
+});
+
+test("what a failed check carries as output reaches its run", async () => {
+  const loud = check("T01", () => ({
+    status: "fail",
+    findings: [FINDING],
+    output: "bad.ts",
+  }));
+  const quiet = check("T02", () => ({ status: "fail", findings: [FINDING] }));
+
+  const runs = await runChecks([loud, quiet], CONTEXT, 1);
+
+  expect(runs.map((run) => run.output)).toEqual(["bad.ts", null]);
 });
 
 test("only the checks of the level run", async () => {
