@@ -77,6 +77,15 @@ test.each([
   expect(findJustification(`// ${EXCEPTION_TAG}${rest}`)).toBe("invalid");
 });
 
+test("a line of more than 1,000 characters is not read", () => {
+  const padded = (length: number, end: string): string =>
+    " ".repeat(length - end.length) + end;
+
+  expect(findJustification(padded(1000, `// ${WRITTEN}`))).toEqual(FOUND);
+  expect(findJustification(padded(1001, `// ${WRITTEN}`))).toBe("invalid");
+  expect(findJustification(padded(1001, "const a = 1;"))).toBeNull();
+});
+
 test("the 29th of February of a leap year is a date", () => {
   expect(findJustification(`${EXCEPTION_TAG}(ana, 2028-02-29): a`)).toEqual({
     author: "ana",

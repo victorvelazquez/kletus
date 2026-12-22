@@ -9,6 +9,10 @@ const TAG = "kletus-exception";
 const PATTERN =
   /kletus-exception\(\s*([^,()\s][^,()]*?)\s*,\s*(\d{4}-\d{2}-\d{2})\s*\)\s*:\s*(.*)$/u;
 
+// The pattern takes time with the square of the length of the line, so a
+// longer line is not read: its justification is not valid.
+const MAX_LENGTH = 1000;
+
 /** The end of a comment that closes on the same line. */
 const CLOSING = /(?:\*\/|-->)$/u;
 
@@ -32,6 +36,7 @@ export function findJustification(
   text: string,
 ): Justification | "invalid" | null {
   if (!text.includes(TAG)) return null;
+  if (text.length > MAX_LENGTH) return "invalid";
 
   const [, author, expires, rest] = PATTERN.exec(text) ?? [];
   if (author === undefined || expires === undefined || rest === undefined) {

@@ -71,8 +71,7 @@ declared cannot look, and ends as `not-covered`.
 of `risk`, and an adapter gives default commands.
 
 A marker is a piece of text a check looks for in a line. It is one line,
-not empty, and does not start or end with white space. No check uses
-`paths.snapshots` or the markers yet.
+not empty, and does not start or end with white space.
 
 The smallest valid file:
 
@@ -203,6 +202,32 @@ declared, and when the files do not fit in one command line.
 
 C06 blocks when the command ends with a code other than 0. It runs at
 levels 1 to 3, with a time limit of five minutes.
+
+## C07, weakened tests
+
+C07 blocks a change that makes the tests prove less. It reads the files of
+`paths.tests` with the markers the adapter gives or the repository
+declares in `markers`.
+
+| Rule                | What the change does                                                 |
+| ------------------- | -------------------------------------------------------------------- |
+| `test-file-deleted` | Deletes a test file, or renames it to a path that is not a test      |
+| `test-skipped`      | Adds a line with a marker of `markers.testSkip` and no justification |
+
+C07 compares text, not syntax. A marker that starts with a letter does not
+count inside a longer word: `it(` does not count in `submit(`. A line that
+only holds a comment is not read. C07 runs at levels 1 to 3.
+
+## Justifying an exception
+
+A skipped test, a disabled rule and a forced type are exceptions. Each one
+needs a justification in a comment, on the same line or on the line above:
+
+    // kletus-exception(<author>, <YYYY-MM-DD>): <reason>
+
+The date is the last day the exception holds. Until then the checks let
+the line pass, and the report says how many justified exceptions the
+change adds. After that day the line blocks again.
 
 ## C09, the size of the change
 

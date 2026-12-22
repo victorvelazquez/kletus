@@ -95,8 +95,8 @@ function toRun(check: Check, effect: Effect, outcome: CheckOutcome): CheckRun {
         patch: finding.patch,
       }));
     }
-  } else if (outcome.status !== "pass") {
-    message = outcome.message;
+  } else {
+    message = outcome.message ?? null;
   }
   return {
     id: check.id,

@@ -30,6 +30,7 @@ import { format } from "./c02-format.js";
 import { lint } from "./c04-lint.js";
 import { types } from "./c05-types.js";
 import { affectedTests } from "./c06-affected-tests.js";
+import { createWeakenedTests, weakenedTests } from "./c07-weakened-tests.js";
 import { changeSize, countedLines } from "./c09-change-size.js";
 import type { Check } from "./contract.js";
 
@@ -38,10 +39,12 @@ export {
   changeSize,
   countedLines,
   createSecrets,
+  createWeakenedTests,
   format,
   lint,
   secrets,
   types,
+  weakenedTests,
 };
 
 /** The real checks, in the order they run. */
@@ -51,5 +54,6 @@ export const CHECKS: readonly Check[] = [
   lint,
   types,
   affectedTests,
+  weakenedTests,
   changeSize,
 ];

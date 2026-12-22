@@ -28,7 +28,11 @@ export interface Finding {
 export type CheckFinding = Omit<Finding, "check" | "effect">;
 
 export type CheckOutcome =
-  | { status: "pass" }
+  | {
+      status: "pass";
+      /** What a check that passes has to say, such as what it let through. */
+      message?: string;
+    }
   | {
       status: "fail";
       findings: CheckFinding[];
@@ -74,7 +78,7 @@ export interface CheckRun {
   name: string;
   effect: Effect;
   status: CheckStatus;
-  /** The reason of an error or of a not-covered; null otherwise. */
+  /** The reason of an error or of a not-covered, or the note of a pass. */
   message: string | null;
   /** What the command of a failed check wrote; null otherwise. */
   output: string | null;
