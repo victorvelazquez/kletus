@@ -429,6 +429,16 @@ test("in a file in UTF-16 that was there only the new lines count", async () => 
   });
 });
 
+test("a new line before the ones that were there counts", async () => {
+  // The lines are compared by their text, not by their place.
+  const first = binary("wide.txt", utf16(`token: LEAK\n${WIDE}`));
+  expect(await run([first])).toEqual({
+    status: "fail",
+    findings: [finding("wide.txt", 1)],
+  });
+  expect(log()?.input).toBe("token: LEAK\n");
+});
+
 test("a renamed file in UTF-16 is compared with its old path", async () => {
   const renamed = binary("moved.txt", utf16(`${WIDE}port: 1\n`), {
     oldPath: "wide.txt",
