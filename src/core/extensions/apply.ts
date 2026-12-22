@@ -1,5 +1,10 @@
 import { GENERIC_ADAPTER } from "../config/index.js";
-import type { CommandName, Config, PathGroup } from "../config/index.js";
+import type {
+  CommandName,
+  Config,
+  MarkerKind,
+  PathGroup,
+} from "../config/index.js";
 import type {
   AdapterDefaults,
   Extensions,
@@ -44,15 +49,15 @@ function assignedProfiles(config: Config, extensions: Extensions): Assigned[] {
 }
 
 /** Without repeats: the first one stays. */
-function unique(patterns: string[]): string[] {
-  return [...new Set(patterns)];
+function unique(items: string[]): string[] {
+  return [...new Set(items)];
 }
 
 /**
  * The configuration of a repository, completed with what its adapter and its
  * profiles give. A declared command wins over the one of the adapter; a list
  * is the one of the adapter, then the ones of the profiles, then the declared
- * one. Returns a new configuration. Throws when the configuration names an
+ * one, and only the adapter gives markers. Returns a new configuration. Throws when the configuration names an
  * adapter or a profile that `extensions` does not have: `parseConfig` rejects
  * those names when it is given the ones that exist.
  */
@@ -86,10 +91,18 @@ export function applyExtensions(
       ...config.paths[group],
     ]);
   }
+  const markers = { ...config.markers };
+  for (const kind of Object.keys(config.markers) as MarkerKind[]) {
+    markers[kind] = unique([
+      ...(defaults.markers?.[kind] ?? []),
+      ...config.markers[kind],
+    ]);
+  }
   return {
     ...config,
     commands,
     paths,
+    markers,
     risk: {
       level2: unique([
         ...fromProfiles((profile) => profile.risk.level2),

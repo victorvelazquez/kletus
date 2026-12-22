@@ -8,6 +8,7 @@ import {
   type ReadFile,
   applyExtensions,
 } from "../src/core/extensions/index.js";
+import { marker } from "./helpers/markers.ts";
 
 /** What a repository declares besides its production branch. */
 type Declared = Record<string, unknown>;
@@ -111,6 +112,42 @@ test("an adapter gives the snapshots like any other list of paths", () => {
   expect(result.paths.snapshots).toEqual(["snap/**", "own.snap"]);
 });
 
+test("a list of markers is the one of the adapter and then the one of the repository, without repeats", () => {
+  const skip = marker(".sk", "ip(");
+  const marked: Adapter = {
+    name: "marked",
+    defaults: () => ({
+      commands: {},
+      paths: {},
+      markers: { testSkip: [skip] },
+    }),
+  };
+  const declared = config({
+    adapter: "marked",
+    markers: {
+      testCase: ["@Test"],
+      testSkip: ["@Disabled", skip],
+      assertion: ["assertThat("],
+      suppression: ["NOLINT"],
+      typeCast: ["@Cast"],
+    },
+  });
+
+  const result = applyExtensions(
+    declared,
+    { adapters: [marked], profiles: [] },
+    noFile,
+  );
+
+  expect(result.markers).toEqual({
+    testCase: ["@Test"],
+    testSkip: [skip, "@Disabled"],
+    assertion: ["assertThat("],
+    suppression: ["NOLINT"],
+    typeCast: ["@Cast"],
+  });
+});
+
 test.each([
   ["a folder", { "apps/api": ["vault"] }, ["apps/api/db/**"]],
   ["the root", { ".": ["vault"] }, ["db/**"]],
@@ -212,6 +249,7 @@ test("the generic adapter adds nothing", () => {
     commands: { lint: ["own", "lint"] },
     paths: { tests: ["own/**"], source: ["**/*.x"] },
     risk: { level3: ["deploy/**"] },
+    markers: { testSkip: ["@Disabled"], typeCast: ["@Cast"] },
   });
   const read = vi.fn<ReadFile>(() => "runner\n");
 

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { ADAPTERS } from "../src/adapters/index.js";
+import { typescript } from "../src/adapters/typescript.js";
 import { GENERIC_ADAPTER } from "../src/core/config/index.js";
 import { PROFILES } from "../src/profiles/index.js";
 import { firstColumn, rowsOf, unquoted } from "./helpers/markdown.ts";
@@ -58,4 +59,21 @@ test("the document lists the patterns of each profile, in their order", () => {
   );
 
   expect(rows.sort()).toEqual(profileRows().sort());
+});
+
+test("the document lists the markers of the TypeScript adapter, in their order", () => {
+  const rows = rowsOf(DOC, ["Markers", "Default"]).map(
+    ([list = "", markers = ""]) => [
+      unquoted(list),
+      markers.split(", ").map(unquoted),
+    ],
+  );
+  const given = typescript.defaults(() => null).markers ?? {};
+
+  expect(rows).toEqual(
+    Object.entries(given).map(([kind, markers]) => [
+      `markers.${kind}`,
+      markers,
+    ]),
+  );
 });

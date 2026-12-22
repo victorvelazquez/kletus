@@ -14,6 +14,7 @@ import { type Change, groupsOf } from "../src/core/git/index.js";
 import { isValidPattern } from "../src/core/glob.js";
 import { assessRisk } from "../src/core/risk/index.js";
 import { createFixtureRepo, type FixtureRepo } from "./helpers/fixture-repo.ts";
+import { marker } from "./helpers/markers.ts";
 
 const PROJECT_MODULES = join(import.meta.dirname, "..", "node_modules");
 const ENDINGS = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
@@ -193,9 +194,11 @@ const EXACT: [groups: string[], paths: string][] = [
   [["source"], "xvitest.config.ts vitest.configs.ts vitest.setup.ts"],
   [["source"], "xvitest.workspace.ts vitest.workspaces.ts"],
   [["source", "tests"], "a.test.ts a.spec.ts __tests__/a.ts"],
-  [["tests"], "__snapshots__/a.snap __tests__/a.css"],
-  [["tests"], "__tests__/deep/a.css __snapshots__/deep/a.snap"],
-  [["tests"], "__tests__/README __snapshots__/README"],
+  [["tests"], "__tests__/a.css __tests__/deep/a.css __tests__/README"],
+  [["snapshots", "tests"], "__snapshots__/a.snap __snapshots__/deep/a.snap"],
+  [["snapshots", "tests"], "__snapshots__/README __snapshots__/a.css"],
+  [["snapshots", "tests"], "a.snap b.snap snapshots/a.snap src/deep/a.snap"],
+  [["snapshots", "tests"], "__snapshots__x/a.snap x__snapshots__/a.snap"],
   [["toolConfig"], "vitest.workspace.json tsconfig-base.json .prettierrc.yaml"],
   [
     ["toolConfig"],
@@ -203,8 +206,9 @@ const EXACT: [groups: string[], paths: string][] = [
   ],
   [["source", "toolConfig"], "eslint.config.mjs prettier.config.ts"],
   [["source", "toolConfig"], "vitest.config.mts .eslintrc.cjs"],
-  [[], "a.test.css a.spec.css a.snap snapshots/a.snap"],
-  [[], "__snapshots__x/a.snap x__snapshots__/a.snap"],
+  [[], "a.test.css a.spec.css a.snapshot a.snapx a.snap.bak asnap"],
+  [[], "__snapshots__x/a.css x__snapshots__/a.css __snapshot__/a.css"],
+  [["source"], "snap/a.ts a.snap.ts __snapshots__x/a.ts"],
   [["manifests"], "package.json pnpm-workspace.yaml"],
   [[], "package.json5 xpackage.json package.yaml packages.json"],
   [[], "pnpm-workspace.yml pnpm-workspace.yaml.bak xpnpm-workspace.yaml"],
@@ -380,7 +384,7 @@ test.each(["pnpm-lock.yaml", "package-lock.json", "package.json"])(
 test("every pattern of the adapter is valid", () => {
   const patterns = Object.values(typescript.defaults(reader({})).paths).flat();
 
-  expect(patterns).toHaveLength(38);
+  expect(patterns).toHaveLength(41);
   expect(patterns.filter((pattern) => !isValidPattern(pattern))).toEqual([]);
 });
 
@@ -388,7 +392,85 @@ test("each call gives its own lists", () => {
   // With a package manager and without one.
   for (const files of [NPM, {}]) {
     typescript.defaults(reader(files)).paths.source?.push("**/*.vue");
+    typescript.defaults(reader(files)).markers?.typeCast?.push("@Cast");
 
     expect(typescript.defaults(reader(files)).paths.source).toHaveLength(8);
+    expect(typescript.defaults(reader(files)).markers?.typeCast).toHaveLength(
+      2,
+    );
   }
+});
+
+const X_IT = marker("x", "it(");
+const X_TEST = marker("x", "test(");
+
+/** The markers the adapter gives: each list whole and in its order. */
+const MARKERS = {
+  testCase: ["it(", "it.", "test(", "test.", X_IT, X_TEST],
+  testSkip: [
+    marker(".sk", "ip("),
+    marker(".sk", "ip."),
+    marker(".sk", "ipIf("),
+    marker(".to", "do("),
+    marker(".on", "ly("),
+    X_IT,
+    X_TEST,
+    marker("x", "describe("),
+  ],
+  assertion: [
+    "expect(",
+    "expect.",
+    "assert(",
+    "assert.",
+    "expectTypeOf(",
+    "assertType(",
+  ],
+  suppression: [
+    marker("eslint", "-disable"),
+    marker("oxlint", "-disable"),
+    marker("biome", "-ignore"),
+    marker("prettier", "-ignore"),
+    marker("@ts", "-ignore"),
+    marker("@ts", "-expect-error"),
+    marker("@ts", "-nocheck"),
+  ],
+  typeCast: [marker("as", " any"), marker("as", " unknown as")],
+};
+
+test.each([
+  ["with a package manager", NPM],
+  ["without a package.json", {}],
+])("the adapter gives its markers and its snapshots, %s", (_title, files) => {
+  const defaults = typescript.defaults(reader(files));
+
+  expect(defaults.markers).toEqual(MARKERS);
+  expect(defaults.paths.snapshots).toEqual([
+    "**/__snapshots__/**",
+    "**/*.snap",
+  ]);
+});
+
+test("a repository adds its markers after the ones of the adapter", () => {
+  const result = parseConfig(
+    JSON.stringify({
+      branches: { production: "main" },
+      adapter: "typescript",
+      markers: { testSkip: ["@Disabled", X_IT] },
+    }),
+    { adapters: ["typescript"], profiles: [] },
+  );
+  if (!result.ok) {
+    throw new Error("the configuration is not valid");
+  }
+
+  const { markers } = applyExtensions(
+    result.config,
+    { adapters: ADAPTERS, profiles: [] },
+    reader({}),
+  );
+
+  expect(markers).toEqual({
+    ...MARKERS,
+    testSkip: [...MARKERS.testSkip, "@Disabled"],
+  });
 });

@@ -44,10 +44,11 @@ uses npm or pnpm.
 | List               | Default                                                                                                                                                         |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `paths.source`     | Files that end in `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` or `.cjs`                                                                                |
-| `paths.tests`      | Files named `*.test.*` or `*.spec.*` with one of those endings, and everything under a `__tests__` or a `__snapshots__` folder                                  |
+| `paths.tests`      | Files named `*.test.*` or `*.spec.*` with one of those endings, files that end in `.snap`, and everything under a `__tests__` or a `__snapshots__` folder       |
 | `paths.manifests`  | `package.json` and `pnpm-workspace.yaml`, in any folder                                                                                                         |
 | `paths.lockfiles`  | `package-lock.json` and `pnpm-lock.yaml`, in any folder                                                                                                         |
 | `paths.toolConfig` | `tsconfig*.json`, `eslint.config.*`, `.eslintrc*`, `.prettierrc*`, `prettier.config.*`, `vitest.config.*`, `vitest.workspace.*` and `turbo.json`, in any folder |
+| `paths.snapshots`  | Everything under a `__snapshots__` folder, and files that end in `.snap`                                                                                        |
 
 The commands come from the `package.json` at the root. The package manager
 is pnpm when the root has a `pnpm-lock.yaml`, and npm when it has a
@@ -63,12 +64,23 @@ The adapter reads only the `package.json` at the root. In a repository
 with several packages where the root does not list `vitest`, declare
 `commands.testRelated` by hand.
 
+The adapter also gives the markers that the checks C07 and C08 look for:
+
+| Markers               | Default                                                                                                                |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `markers.testCase`    | `it(`, `it.`, `test(`, `test.`, `xit(`, `xtest(`                                                                       |
+| `markers.testSkip`    | `.skip(`, `.skip.`, `.skipIf(`, `.todo(`, `.only(`, `xit(`, `xtest(`, `xdescribe(`                                     |
+| `markers.assertion`   | `expect(`, `expect.`, `assert(`, `assert.`, `expectTypeOf(`, `assertType(`                                             |
+| `markers.suppression` | `eslint-disable`, `oxlint-disable`, `biome-ignore`, `prettier-ignore`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck` |
+| `markers.typeCast`    | `as any`, `as unknown as`                                                                                              |
+
 ## What an adapter and a profile give
 
-An adapter gives default commands and default lists of `paths`. It may
-read files of the repository to decide them, such as a manifest. It reads
-them from where the configuration comes from: the base commit, or the
-working tree when the base branch has no `kletus.json`.
+An adapter gives default commands, default lists of `paths` and default
+lists of `markers`. It may read files of the repository to decide them,
+such as a manifest. It reads them from where the configuration comes from:
+the base commit, or the working tree when the base branch has no
+`kletus.json`.
 
 A profile gives lists of `paths` and of `risk`, written relative to the
 folder the repository assigns it to.
@@ -94,6 +106,7 @@ export interface Adapter {
 export interface AdapterDefaults {
   commands: Partial<Record<CommandName, string[]>>;
   paths: Partial<Record<PathGroup, string[]>>;
+  markers?: Partial<Record<MarkerKind, string[]>>;
 }
 
 export interface Profile {
