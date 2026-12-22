@@ -1,6 +1,7 @@
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -59,10 +60,29 @@ const scratch = realpathSync(mkdtempSync(join(tmpdir(), "kletus-c01-tmp-")));
 const tools = realpathSync(mkdtempSync(join(tmpdir(), "kletus-c01-tools-")));
 const logPath = join(tools, "log.json");
 
+/** The bytes of a text in UTF-16, after its byte order mark. */
+function utf16(text: string, order: "le" | "be" = "le"): Buffer {
+  const bytes = Buffer.from(`\uFEFF${text}`, "utf16le");
+  return order === "le" ? bytes : bytes.swap16();
+}
+
+const WIDE = "name: api\nkey: LEAK\n";
+const NOT_TEXT = Buffer.from([0x6b, 0x00, 0x01, 0x0a]);
+// The mark of UTF-16 and half a character after it.
+const BROKEN = Buffer.concat([utf16("a"), Buffer.from([0x62])]);
+
 // A repository whose main branch got its rules in the second commit and
-// emptied them in the third, with other rules on disk.
+// emptied them in the third, with other rules on disk. The second commit also
+// brings the files Git treats as binary; the first one does not have them.
 const repo = createFixtureRepo("repo-ts");
 const first = repo.git("rev-parse", "HEAD");
+function disk(path: string, content: Buffer | string): void {
+  writeFileSync(join(repo.dir, path), content);
+}
+disk("wide.txt", utf16(WIDE));
+disk("dos.txt", utf16("name: api\r\nkey: LEAK\r\n"));
+disk("key.bin", NOT_TEXT);
+disk("broken.txt", BROKEN);
 repo.writeFile(".gitleaks.toml", "base rules\n");
 const second = repo.commit("Add the rules");
 repo.writeFile(".gitleaks.toml", "");
@@ -123,6 +143,16 @@ function file(
     deleted: 0,
     ...rest,
   };
+}
+
+/** A file Git treats as binary, with its content on disk. */
+function binary(
+  path: string,
+  content: Buffer | string,
+  rest: Partial<FileChange> = {},
+): FileChange {
+  disk(path, content);
+  return file(path, [], { binary: true, ...rest });
 }
 
 function context(files: FileChange[], base = NO_RULES): CheckContext {
@@ -233,9 +263,27 @@ test.each<[string, FileChange[]]>([
     "a file moved without changes",
     [file("b.txt", [], { oldPath: "a.txt", status: "renamed" })],
   ],
-  ["a binary file", [file("a.png", [], { status: "added", binary: true })]],
+  ["a binary file", [binary("a.png", NOT_TEXT, { status: "added" })]],
+  [
+    // Half of a mark of UTF-16 is not one.
+    "files that are text in no encoding",
+    [
+      [0xff, 0x61, 0x0a],
+      [0xfe, 0x61, 0x0a],
+      [0x61, 0xfe, 0x0a],
+      [0x61, 0xff, 0x0a],
+    ].map((bytes, index) =>
+      binary(`${String(index)}.dat`, Buffer.from(bytes), { status: "added" }),
+    ),
+  ],
+  ["a repository inside this one", [file("sub", [], { binary: true })]],
   ["a deleted file", [file("a.txt", [], { status: "deleted", deleted: 2 })]],
+  [
+    "a deleted binary file",
+    [file("gone.bin", [], { status: "deleted", binary: true })],
+  ],
 ])("with %s it passes without calling the scanner", async (_name, files) => {
+  mkdirSync(join(repo.dir, "sub"), { recursive: true });
   // Nor does it read the base: one that does not exist is not an error.
   for (const base of [RULES, MISSING]) {
     expect(await run(files, { base })).toEqual({ status: "pass" });
@@ -354,4 +402,99 @@ test("a scanner that is stopped is an error, not a missing gitleaks", async () =
   await expect(run(files, { signal: AbortSignal.abort() })).rejects.toThrow(
     `${process.execPath} was stopped`,
   );
+});
+
+test("a new file in UTF-16 is read, in either byte order", async () => {
+  const files = [
+    binary("be.txt", utf16(WIDE, "be"), { status: "added" }),
+    binary("le.txt", utf16(WIDE), { status: "added" }),
+  ];
+  expect(await run(files)).toEqual({
+    status: "fail",
+    findings: [finding("be.txt", 2), finding("le.txt", 2)],
+  });
+  // Without the mark, and without a row for the end of the last line.
+  expect(log()?.input).toBe(`${WIDE}\n${WIDE}`);
+});
+
+test("in a file in UTF-16 that was there only the new lines count", async () => {
+  const clean = binary("wide.txt", utf16(`${WIDE}port: 1\n`));
+  expect(await run([clean])).toEqual({ status: "pass" });
+  expect(log()?.input).toBe("port: 1\n");
+
+  const leak = binary("wide.txt", utf16(`${WIDE}token: LEAK\n`));
+  expect(await run([leak])).toEqual({
+    status: "fail",
+    findings: [finding("wide.txt", 3)],
+  });
+});
+
+test("a renamed file in UTF-16 is compared with its old path", async () => {
+  const renamed = binary("moved.txt", utf16(`${WIDE}port: 1\n`), {
+    oldPath: "wide.txt",
+    status: "renamed",
+  });
+  expect(await run([renamed])).toEqual({ status: "pass" });
+  expect(log()?.input).toBe("port: 1\n");
+});
+
+test("the line endings of Windows change nothing", async () => {
+  // On disk and not in the base, and the other way around.
+  const files = [
+    binary("dos.txt", utf16(`${WIDE}port: 1\n`)),
+    binary("wide.txt", utf16("name: api\r\nkey: LEAK\r\nport: 2\r\n")),
+  ];
+  expect(await run(files)).toEqual({ status: "pass" });
+  expect(log()?.input).toBe("port: 1\n\nport: 2\n");
+});
+
+test("a binary file that becomes text is read", async () => {
+  expect(await run([binary("key.bin", WIDE)])).toEqual({
+    status: "fail",
+    findings: [finding("key.bin", 2)],
+  });
+  expect(log()?.input).toBe(WIDE);
+});
+
+test("a base version that is not text hides nothing", async () => {
+  // One with no mark, and one with the mark that cannot be decoded.
+  const files = [
+    binary("broken.txt", utf16("a\nb LEAK\n")),
+    binary("key.bin", utf16(WIDE)),
+  ];
+  expect(await run(files)).toEqual({
+    status: "fail",
+    findings: [finding("broken.txt", 2), finding("key.bin", 2)],
+  });
+  expect(log()?.input).toBe(`a\nb LEAK\n\n${WIDE}`);
+});
+
+test("a base version Git cannot read is an error", async () => {
+  // Where this branch left the base, the file was not there.
+  const files = [binary("wide.txt", utf16(WIDE))];
+  await expect(run(files, { base: RULES })).rejects.toThrow(GitError);
+  expect(log()).toBeNull();
+});
+
+test("what could not be read is not covered", async () => {
+  const files = [
+    file("a.txt", [[1, "LEAK"]]),
+    binary("odd.txt", BROKEN, { status: "added" }),
+    binary(
+      "odd-be.txt",
+      Buffer.concat([utf16("a", "be"), Buffer.from([0x62])]),
+      { status: "added" },
+    ),
+    file("gone.bin", [], { status: "added", binary: true }),
+  ];
+  expect(await run(files)).toEqual({
+    status: "not-covered",
+    message: "could not read: gone.bin, odd-be.txt, odd.txt",
+  });
+  expect(log()).toBeNull();
+  // Also when no other file adds a line.
+  expect(await run(files.slice(3))).toEqual({
+    status: "not-covered",
+    message: "could not read: gone.bin",
+  });
 });

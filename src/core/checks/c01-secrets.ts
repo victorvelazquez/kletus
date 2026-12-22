@@ -2,10 +2,11 @@
 // those lines from standard input, in a folder outside the repository, with
 // the rules of the base branch: nothing the change brings can loosen it.
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readFileAt } from "../git/index.js";
+import { readFileAt, runGit } from "../git/index.js";
+import type { AddedLine, FileChange } from "../git/index.js";
 import type { Check, CheckFinding } from "./contract.js";
 import { CommandError, runCommand } from "./run-command.js";
 
@@ -98,6 +99,71 @@ function lastLine(text: string): string {
   );
 }
 
+const utf8 = new TextDecoder("utf-8", { fatal: true });
+const utf16le = new TextDecoder("utf-16le", { fatal: true });
+const utf16be = new TextDecoder("utf-16be", { fatal: true });
+
+// The lines of content Git treats as binary, or null when it is not text.
+// Content that starts with the byte order mark of UTF-16 is UTF-16, and
+// throws when it cannot be decoded. Any other is UTF-8, unless it has a null
+// byte or bytes that are not UTF-8.
+function textLines(content: Buffer): string[] | null {
+  let text: string;
+  if (content[0] === 0xff && content[1] === 0xfe) {
+    text = utf16le.decode(content);
+  } else if (content[0] === 0xfe && content[1] === 0xff) {
+    text = utf16be.decode(content);
+  } else {
+    if (content.includes(0)) return null;
+    try {
+      text = utf8.decode(content);
+    } catch {
+      return null;
+    }
+  }
+  const lines = text.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  return lines.map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
+}
+
+// The lines a file Git treats as binary adds, when it is text: those its
+// version where the branch left the base does not have. Null when the file
+// could not be read.
+function readBinary(
+  root: string,
+  mergeBase: string,
+  file: FileChange,
+): AddedLine[] | null {
+  let lines: string[] | null;
+  try {
+    lines = textLines(readFileSync(join(root, file.path)));
+  } catch (error) {
+    // A folder is a repository inside this one: there is nothing to read.
+    if (error instanceof Error && "code" in error && error.code === "EISDIR") {
+      return [];
+    }
+    return null;
+  }
+  if (lines === null) return [];
+  let known: string[] | null = null;
+  if (file.status !== "added") {
+    const before = runGit(root, [
+      "cat-file",
+      "blob",
+      `${mergeBase}:${file.oldPath ?? file.path}`,
+    ]);
+    try {
+      known = textLines(before);
+    } catch {
+      // A version that is not text hides nothing: every line counts.
+    }
+  }
+  const had = new Set(known);
+  return lines
+    .map((text, index) => ({ line: index + 1, text }))
+    .filter(({ text }) => !had.has(text));
+}
+
 /** C01, with the command that starts the scanner: by default, gitleaks. */
 export function createSecrets(
   options: { command?: readonly string[] } = {},
@@ -109,19 +175,35 @@ export function createSecrets(
     effects: ["block", "block", "block", "block"],
     async run({ root, base, change }, signal) {
       // The lines each file adds, with an empty row between two files. A
-      // deleted file and one Git treats as binary add none.
+      // deleted file adds none, and one Git treats as binary, those it has
+      // as text.
       const rows: Row[] = [];
+      const unread: string[] = [];
       let input = "";
       for (const file of change.files) {
-        if (file.added.length === 0) continue;
+        let added: readonly AddedLine[] | null = file.added;
+        if (file.binary && file.status !== "deleted") {
+          added = readBinary(root, base.mergeBase, file);
+        }
+        if (added === null) {
+          unread.push(file.path);
+          continue;
+        }
+        if (added.length === 0) continue;
         if (rows.length > 0) {
           rows.push(null);
           input += "\n";
         }
-        for (const { line, text } of file.added) {
+        for (const { line, text } of added) {
           rows.push({ file: file.path, line });
           input += `${text}\n`;
         }
+      }
+      if (unread.length > 0) {
+        return {
+          status: "not-covered",
+          message: `could not read: ${unread.sort(byText).join(", ")}`,
+        };
       }
       if (rows.length === 0) return { status: "pass" };
 
