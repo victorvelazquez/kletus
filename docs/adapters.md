@@ -29,8 +29,8 @@ without symbols; the root itself is `.`:
 A name that is not an adapter or a profile of the installed version is an
 error.
 
-This version has no adapter besides `generic` and no profile yet: the names
-in the example arrive with the next changes.
+This version has no profile yet: the profile names in the example arrive
+with the next change.
 
 ## The generic adapter
 
@@ -38,6 +38,33 @@ in the example arrive with the next changes.
 own lists of paths in `kletus.json`. It is what a repository in any
 language uses, and it is enough for the risk level and for every check
 that reads the change or runs a declared command.
+
+## The TypeScript adapter
+
+`typescript` is for a repository written in TypeScript or JavaScript that
+uses npm or pnpm.
+
+| List               | Default                                                                                                                                                         |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `paths.source`     | Files that end in `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` or `.cjs`                                                                                |
+| `paths.tests`      | Files named `*.test.*` or `*.spec.*` with one of those endings, and everything under a `__tests__` or a `__snapshots__` folder                                  |
+| `paths.manifests`  | `package.json` and `pnpm-workspace.yaml`, in any folder                                                                                                         |
+| `paths.lockfiles`  | `package-lock.json` and `pnpm-lock.yaml`, in any folder                                                                                                         |
+| `paths.toolConfig` | `tsconfig*.json`, `eslint.config.*`, `.eslintrc*`, `.prettierrc*`, `prettier.config.*`, `vitest.config.*`, `vitest.workspace.*` and `turbo.json`, in any folder |
+
+The commands come from the `package.json` at the root. The package manager
+is pnpm when the root has a `pnpm-lock.yaml`, and npm when it has a
+`package-lock.json`. With neither, the adapter gives no commands.
+
+| Command                                                                  | Default                                                                                                                                                      |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `commands.lint`, `commands.typecheck`, `commands.test`, `commands.build` | `npm run <name>` or `pnpm run <name>`, when `package.json` has a script with that name                                                                       |
+| `commands.format`                                                        | `npm run format:check` or `pnpm run format:check`, when that script exists                                                                                   |
+| `commands.testRelated`                                                   | `npx --no-install vitest related --run --passWithNoTests {files}`, or the same with `pnpm exec`, when the root `package.json` lists `vitest` as a dependency |
+
+The adapter reads only the `package.json` at the root. In a repository
+with several packages where the root does not list `vitest`, declare
+`commands.testRelated` by hand.
 
 ## What an adapter and a profile give
 

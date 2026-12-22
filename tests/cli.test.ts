@@ -197,6 +197,28 @@ test("risk ends with 0 for a change of level 3, and for one check blocks", async
   expect((await run(["risk"], { cwd: large })).exitCode).toBe(0);
 });
 
+test("the commands judge with the adapters that exist", async () => {
+  const repo = createFixtureRepo("repo-ts");
+  open.push(repo);
+  repo.writeFile(
+    "kletus.json",
+    `${JSON.stringify({ branches: { production: "main" }, adapter: "typescript" })}\n`,
+  );
+  repo.commit("Add the configuration");
+  repo.git("switch", "--quiet", "--create", "work");
+  repo.writeFile(
+    "add.ts",
+    "export const add = (a: number, b: number) => b + a;\n",
+  );
+  const risk = { level: 1, signals: [{ name: "code", level: 1, files: [] }] };
+
+  const judged = await run(["risk", "--json"], { cwd: repo.dir });
+  const checked = await run(["check", "--json"], { cwd: repo.dir });
+
+  expect(JSON.parse(judged.stdout)).toMatchObject({ risk });
+  expect(JSON.parse(checked.stdout)).toMatchObject({ risk });
+});
+
 test.each([
   [["risk", "extra"]],
   [["risk", "--jsno"]],

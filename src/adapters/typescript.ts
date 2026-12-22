@@ -1,0 +1,107 @@
+// The adapter of a repository written in TypeScript or JavaScript that uses
+// npm or pnpm. It gives the usual groups of paths, the commands that the
+// scripts of the root package.json declare, and the command that runs only
+// the tests related to a change when the repository uses Vitest.
+
+import type { CommandName, PathGroup } from "../core/config/index.js";
+import type { Adapter, ReadFile } from "../core/extensions/index.js";
+
+const ENDINGS = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
+
+/** Every pattern starts with a double star, to hold in any folder. */
+function paths(): Partial<Record<PathGroup, string[]>> {
+  return {
+    source: ENDINGS.map((ending) => `**/*.${ending}`),
+    tests: [
+      ...ENDINGS.flatMap((ending) => [
+        `**/*.test.${ending}`,
+        `**/*.spec.${ending}`,
+      ]),
+      "**/__tests__/**",
+      "**/__snapshots__/**",
+    ],
+    manifests: ["**/package.json", "**/pnpm-workspace.yaml"],
+    lockfiles: ["**/package-lock.json", "**/pnpm-lock.yaml"],
+    toolConfig: [
+      "**/tsconfig*.json",
+      "**/eslint.config.*",
+      "**/.eslintrc*",
+      "**/.prettierrc*",
+      "**/prettier.config.*",
+      "**/vitest.config.*",
+      "**/vitest.workspace.*",
+      "**/turbo.json",
+    ],
+  };
+}
+
+/** Each command and the script of package.json that runs it. */
+const SCRIPTS: readonly (readonly [CommandName, string])[] = [
+  ["format", "format:check"],
+  ["lint", "lint"],
+  ["typecheck", "typecheck"],
+  ["test", "test"],
+  ["build", "build"],
+];
+
+/** How each package manager runs a program the repository has installed. */
+const RUNNERS = {
+  // Neither of them downloads a package that is not installed.
+  npm: ["npx", "--no-install"],
+  pnpm: ["pnpm", "exec"],
+};
+
+type Fields = Record<string, unknown>;
+
+/** The value as an object; one that is not an object counts as empty. */
+function fields(value: unknown): Fields {
+  return typeof value === "object" && value !== null ? (value as Fields) : {};
+}
+
+/** The root package.json; one that is missing or broken counts as empty. */
+function readManifest(read: ReadFile): Fields {
+  try {
+    // A missing file is an empty text, which is not JSON either.
+    return fields(JSON.parse(read("package.json") ?? ""));
+  } catch {
+    return {};
+  }
+}
+
+/** The package manager of the repository, by its lockfile. */
+function packageManager(read: ReadFile): "npm" | "pnpm" | null {
+  if (read("pnpm-lock.yaml") !== null) return "pnpm";
+  if (read("package-lock.json") !== null) return "npm";
+  return null;
+}
+
+export const typescript: Adapter = {
+  name: "typescript",
+  defaults(read) {
+    const commands: Partial<Record<CommandName, string[]>> = {};
+    const manager = packageManager(read);
+    if (manager === null) return { commands, paths: paths() };
+
+    const manifest = readManifest(read);
+    const scripts = fields(manifest.scripts);
+    for (const [command, script] of SCRIPTS) {
+      if (typeof scripts[script] === "string") {
+        commands[command] = [manager, "run", script];
+      }
+    }
+    const usesVitest = [manifest.devDependencies, manifest.dependencies].some(
+      (list) => Object.hasOwn(fields(list), "vitest"),
+    );
+    if (usesVitest) {
+      commands.testRelated = [
+        ...RUNNERS[manager],
+        "vitest",
+        "related",
+        "--run",
+        "--passWithNoTests",
+        "{files}",
+      ];
+    }
+    return { commands, paths: paths() };
+  },
+};
