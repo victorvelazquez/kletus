@@ -401,6 +401,43 @@ test("the report carries the output of a check, and the text writes it after the
   );
 });
 
+test("the text writes one block per output, in the order of the checks", () => {
+  const built = report([
+    run("C02", "block", "pass"),
+    run("C04", "block", "fail", null, [], "a.js"),
+    run("C05", "block", "pass"),
+    run("C06", "warn", "fail", null, [], "b.ts\nc.ts"),
+  ]);
+
+  expect(renderText(built)).toBe(
+    [
+      "kletus check: blocked",
+      "Base: upstream/main (3f2a9c1), configuration from the base branch",
+      "Risk: level 1 (code)",
+      "C02 name-C02: pass",
+      "C04 name-C04: fail",
+      "C05 name-C05: pass",
+      "C06 name-C06: fail (warning)",
+      "",
+      "C04 test-rule",
+      "  Message of test-rule.",
+      "  Fix: Fix of test-rule.",
+      "",
+      "C06 test-rule",
+      "  Message of test-rule.",
+      "  Fix: Fix of test-rule.",
+      "",
+      "C04 name-C04 output:",
+      "  a.js",
+      "",
+      "C06 name-C06 output:",
+      "  b.ts",
+      "  c.ts",
+      "",
+    ].join("\n"),
+  );
+});
+
 test("the text output of a command that could not start", () => {
   const base = { ref: "main", commit: EXAMPLE_COMMIT, mergeBase: "" };
   const failed = failureReport(

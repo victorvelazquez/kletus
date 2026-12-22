@@ -29,7 +29,10 @@ const check = commandCheck({
 });
 
 /** A context whose configuration declares that format command, or none. */
-function context(format: string[] | null): CheckContext {
+function context(
+  format: string[] | null,
+  lint: string[] | null = null,
+): CheckContext {
   const result = parseConfig('{ "branches": { "production": "main" } }');
   if (!result.ok) {
     throw new Error("the configuration is not valid");
@@ -38,7 +41,7 @@ function context(format: string[] | null): CheckContext {
   return {
     root,
     base: { ref: "main", commit: COMMIT, mergeBase: COMMIT },
-    config: { ...config, commands: { ...config.commands, format } },
+    config: { ...config, commands: { ...config.commands, format, lint } },
     change: { files: [] },
   };
 }
@@ -183,6 +186,38 @@ test("the time limit stops the command", async () => {
   ]);
   expect(pid).toBeGreaterThan(0);
   expect(alive(pid)).toBe(false);
+});
+
+test("a check built with another command names it when it fails", async () => {
+  const lint = commandCheck({
+    id: "T04",
+    name: "test-lint",
+    effects: [null, "block", "block", "block"],
+    command: "lint",
+    rule: "lint-failed",
+  });
+  const command = node('console.log("bad.js"); process.exitCode = 2;');
+
+  // The format command passes: only the lint one can fail.
+  const outcome = await lint.run(
+    context(node(""), command),
+    new AbortController().signal,
+  );
+
+  expect(outcome).toStrictEqual({
+    status: "fail",
+    findings: [
+      {
+        file: null,
+        line: null,
+        rule: "lint-failed",
+        message: "The lint command ended with code 2.",
+        fix: `Run \`${command.join(" ")}\`, fix what it reports and run check again.`,
+        patch: null,
+      },
+    ],
+    output: "bad.js",
+  });
 });
 
 test("a check reads its own command, and declares a time limit only when given one", async () => {
