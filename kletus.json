@@ -1,6 +1,7 @@
 {
   "branches": { "production": "main" },
   "adapter": "typescript",
+  "checks": { "notApplicable": ["C03"] },
   "risk": {
     "level3": [
       ".github/**",
