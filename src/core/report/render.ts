@@ -31,7 +31,10 @@ export function contextLines(
   return lines;
 }
 
-/** The same report for a person: one line per check, one block per finding. */
+/**
+ * The same report for a person: one line per check, one block per finding
+ * and one per output.
+ */
 export function renderText(report: Report): string {
   const lines = [`kletus check: ${report.result}`, ...contextLines(report)];
   if (report.risk !== null) {
@@ -70,6 +73,11 @@ export function renderText(report: Report): string {
       `  ${finding.message}`,
       `  Fix: ${finding.fix}`,
     );
+  }
+  for (const check of report.checks) {
+    if (check.output === null) continue;
+    lines.push("", `${check.id} ${check.name} output:`);
+    for (const line of check.output.split("\n")) lines.push(`  ${line}`);
   }
   return `${lines.join("\n")}\n`;
 }

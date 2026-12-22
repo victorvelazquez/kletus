@@ -1,6 +1,5 @@
 import { expect, test } from "vitest";
 import {
-  CHECKS,
   type CheckContext,
   type CheckOutcome,
   changeSize,
@@ -244,6 +243,7 @@ test.each([1, 2, 3] as const)("it blocks at level %i", async (level) => {
       effect: "block",
       status: "fail",
       message: null,
+      output: null,
       findings: [
         {
           check: "C09",
@@ -258,8 +258,4 @@ test.each([1, 2, 3] as const)("it blocks at level %i", async (level) => {
       ],
     },
   ]);
-});
-
-test("the list of real checks has only C09", () => {
-  expect(CHECKS).toEqual([changeSize]);
 });

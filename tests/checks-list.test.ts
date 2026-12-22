@@ -1,0 +1,6 @@
+import { expect, test } from "vitest";
+import { CHECKS } from "../src/core/checks/index.js";
+
+test("the real checks, in the order they run", () => {
+  expect(CHECKS.map((check) => check.id)).toEqual(["C02", "C09"]);
+});

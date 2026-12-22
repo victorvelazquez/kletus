@@ -74,12 +74,14 @@ function runOne(
 function toRun(check: Check, effect: Effect, outcome: CheckOutcome): CheckRun {
   let status = outcome.status;
   let message: string | null = null;
+  let output: string | null = null;
   let findings: Finding[] = [];
   if (outcome.status === "fail") {
     if (outcome.findings.length === 0) {
       status = "error";
       message = "failed without findings";
     } else {
+      output = outcome.output ?? null;
       // Field by field, in the order of the type: the JSON output depends on
       // the order of the keys.
       findings = outcome.findings.map((finding) => ({
@@ -102,6 +104,7 @@ function toRun(check: Check, effect: Effect, outcome: CheckOutcome): CheckRun {
     effect,
     status,
     message,
+    output,
     findings,
   };
 }

@@ -119,6 +119,7 @@ test("blocks a committed change above the limit", async () => {
         effect: "block",
         status: "fail",
         message: null,
+        output: null,
       },
     ],
     findings: [

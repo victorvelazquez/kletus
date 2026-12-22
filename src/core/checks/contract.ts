@@ -29,7 +29,12 @@ export type CheckFinding = Omit<Finding, "check" | "effect">;
 
 export type CheckOutcome =
   | { status: "pass" }
-  | { status: "fail"; findings: CheckFinding[] }
+  | {
+      status: "fail";
+      findings: CheckFinding[];
+      /** What a command wrote, when the check ran one. */
+      output?: string;
+    }
   | { status: "error"; message: string }
   | { status: "not-covered"; message: string };
 
@@ -71,5 +76,7 @@ export interface CheckRun {
   status: CheckStatus;
   /** The reason of an error or of a not-covered; null otherwise. */
   message: string | null;
+  /** What the command of a failed check wrote; null otherwise. */
+  output: string | null;
   findings: Finding[];
 }

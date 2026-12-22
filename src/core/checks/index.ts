@@ -9,16 +9,18 @@ export type {
   Finding,
   Level,
 } from "./contract.js";
+export { commandCheck, lastLines } from "./command-check.js";
 export { relatedTests } from "./related-tests.js";
 export type { RelatedTests } from "./related-tests.js";
 export { CommandError, runCommand } from "./run-command.js";
 export type { CommandResult } from "./run-command.js";
 export { DEFAULT_TIMEOUT_MS, runChecks } from "./runner.js";
 
+import { format } from "./c02-format.js";
 import { changeSize, countedLines } from "./c09-change-size.js";
 import type { Check } from "./contract.js";
 
-export { changeSize, countedLines };
+export { changeSize, countedLines, format };
 
 /** The real checks, in the order they run. */
-export const CHECKS: readonly Check[] = [changeSize];
+export const CHECKS: readonly Check[] = [format, changeSize];
