@@ -245,6 +245,12 @@ test.each<[string, string[], number[], unknown]>([
     [6],
     fail(expired(2), bare(6, DISABLE)),
   ],
+  [
+    "a disabled rule with no blank after the start of the comment",
+    body(`//${DISABLE}-next-line no-console`),
+    [4],
+    fail(bare(4, DISABLE)),
+  ],
   ["a justification on the same line", body(`${FORCED} ${VALID}`), [4], ONE],
   ["a justification on the line above", body(VALID, OFF), [5], ONE],
   [
@@ -272,6 +278,12 @@ test.each<[string, string[], number[], unknown]>([
     PASS,
   ],
   ["a justification that holds, with no exception", body(VALID), [4], PASS],
+  [
+    "a marker that disables a rule, in code with no comment before it",
+    body(`const rule = ${DISABLE};`),
+    [4],
+    PASS,
+  ],
   ["a line with no marker", body(FILL), [4], PASS],
 ])("%s", async (_name, lines, added, expected) => {
   expect(await run([written("src/a.ts", lines, added)])).toStrictEqual(
@@ -309,6 +321,12 @@ test("a deleted file, a binary one and documentation are not read", async () => 
       file("notes/rules.txt", { added }),
     ]),
   ).toStrictEqual(PASS);
+});
+
+test("an expired justification in a file the change does not touch does not block", async () => {
+  repo.writeFile("src/untouched.ts", `${body(EXPIRED, OFF).join("\n")}\n`);
+
+  expect(await run([written("src/a.ts", body(FILL), [4])])).toStrictEqual(PASS);
 });
 
 test("a file that cannot be read makes the check throw", async () => {
