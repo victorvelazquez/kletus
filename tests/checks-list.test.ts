@@ -2,5 +2,11 @@ import { expect, test } from "vitest";
 import { CHECKS } from "../src/core/checks/index.js";
 
 test("the real checks, in the order they run", () => {
-  expect(CHECKS.map((check) => check.id)).toEqual(["C01", "C02", "C09"]);
+  expect(CHECKS.map((check) => check.id)).toEqual([
+    "C01",
+    "C02",
+    "C04",
+    "C05",
+    "C09",
+  ]);
 });
