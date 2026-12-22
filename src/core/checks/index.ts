@@ -11,6 +11,8 @@ export type {
 } from "./contract.js";
 export { relatedTests } from "./related-tests.js";
 export type { RelatedTests } from "./related-tests.js";
+export { CommandError, runCommand } from "./run-command.js";
+export type { CommandResult } from "./run-command.js";
 export { DEFAULT_TIMEOUT_MS, runChecks } from "./runner.js";
 
 import { changeSize, countedLines } from "./c09-change-size.js";
