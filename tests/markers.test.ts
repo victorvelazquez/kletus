@@ -61,6 +61,7 @@ test.each([
   [`/ ${DISABLE}`, false],
   [`- ${DISABLE}`, false],
   [`<!- ${DISABLE}`, false],
+  [`//\u00a0${DISABLE}`, false],
   [`// see ${DISABLE} // ${DISABLE}`, true],
 ])("a marker of a comment, in %j: %j", (line, counts) => {
   expect(commentMarkers(line, [DISABLE])).toEqual(counts ? [DISABLE] : []);
@@ -75,6 +76,7 @@ test.each([
   [`x * ${DISABLE}`, false],
   [`* x ${DISABLE}`, false],
   [`x ${DISABLE}`, false],
+  [`\u00a0${DISABLE}`, false],
 ])("a marker at the start of a line, in %j: %j", (line, counts) => {
   expect(commentMarkers(line, [DISABLE])).toEqual(counts ? [DISABLE] : []);
 });
@@ -125,6 +127,9 @@ test.each([
   ["/* a */ b", false],
   ['/**/ it("a")', false],
   ["* a */ b", false],
+  ['/* a */ it("b") /* c */', false],
+  ["\u00a0// a", false],
+  ["/* a */\u00a0", false],
   ["", false],
   ["a", false],
   ["/ a", false],
