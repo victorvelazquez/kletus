@@ -73,6 +73,18 @@ test("only the source and test files that still exist go, in the order of the ch
   });
 });
 
+test("a file that starts with a hyphen is not read as an option", () => {
+  const result = relatedTests(
+    config(WITH_FILES, { source: ["**/*.ts"] }),
+    change(file("-a.ts"), file("src/-b.ts"), file("a-.ts")),
+  );
+
+  expect(result).toEqual({
+    run: "related",
+    command: ["runner", "related", "./-a.ts", "src/-b.ts", "a-.ts"],
+  });
+});
+
 test("the files go where the place for them is", () => {
   const result = relatedTests(
     config(["runner", "{files}", "--run"], { source: ["**/*.ts"] }),

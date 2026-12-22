@@ -21,9 +21,11 @@ export function relatedTests(config: Config, change: Change): RelatedTests {
   if (declared === null) return { run: "all" };
 
   // The source and test files that still exist, in the order of the change.
+  // A path that starts with "-" goes with "./" in front, so that the test
+  // runner does not read it as an option.
   const files = touched(change, [...config.paths.source, ...config.paths.tests])
     .filter((file) => file.status !== "deleted")
-    .map((file) => file.path);
+    .map((file) => (file.path.startsWith("-") ? `./${file.path}` : file.path));
   if (declared.includes(FILES) && files.length === 0) return { run: "none" };
 
   return {
