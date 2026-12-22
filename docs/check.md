@@ -222,6 +222,22 @@ count inside a longer word: `it(` does not count in `submit(`. A line that
 only holds a comment is not read. C07 runs at levels 1 to 3. Moving a test
 to another file counts as removing it from the first one.
 
+## C08, exceptions without a justification
+
+C08 reads the files the change touches, outside documentation.
+
+| Rule                              | What it found                                                                    |
+| --------------------------------- | -------------------------------------------------------------------------------- |
+| `exception-without-justification` | A marker of `markers.suppression` or of `markers.typeCast` with no justification |
+| `exception-expired`               | A justification whose date has passed, on any line of a file the change touches  |
+
+The first rule looks only at the lines the change adds. A marker of
+`markers.suppression` counts when it follows the start of a comment, such
+as `// eslint-disable-next-line`, or when it starts a line, as on the
+second line of a block comment. One of `markers.typeCast` counts after a
+space, such as `value as any`, also inside a comment or a string. C08
+runs at levels 1 to 3.
+
 ## Justifying an exception
 
 A skipped test, a disabled rule and a forced type are exceptions. Each one

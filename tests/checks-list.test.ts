@@ -9,6 +9,7 @@ test("the real checks, in the order they run", () => {
     "C05",
     "C06",
     "C07",
+    "C08",
     "C09",
   ]);
 });
