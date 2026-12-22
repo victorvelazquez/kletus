@@ -184,6 +184,52 @@ test("a file of another kind is in no group", () => {
   expect(groupsAnywhere("styles.css")).toEqual([[], []]);
 });
 
+/** Paths, separated by spaces, and the groups each one is in, exactly. */
+const EXACT: [groups: string[], paths: string][] = [
+  [["source"], "a.ts atest.ts a.tests.ts aspec.ts a.specs.ts tests/a.ts"],
+  [["source"], "__tests__x/a.ts x__tests__/a.ts __test__/a.ts"],
+  [["source"], "xeslint.config.js eslint.configs.js eslint.js"],
+  [["source"], "xprettier.config.js prettier.configs.js prettier.js"],
+  [["source"], "xvitest.config.ts vitest.configs.ts vitest.setup.ts"],
+  [["source"], "xvitest.workspace.ts vitest.workspaces.ts"],
+  [["source", "tests"], "a.test.ts a.spec.ts __tests__/a.ts"],
+  [["tests"], "__snapshots__/a.snap __tests__/a.css"],
+  [[], "a.test.css a.spec.css a.snap snapshots/a.snap"],
+  [[], "__snapshots__x/a.snap x__snapshots__/a.snap"],
+  [["manifests"], "package.json pnpm-workspace.yaml"],
+  [[], "package.json5 xpackage.json package.yaml packages.json"],
+  [[], "pnpm-workspace.yml pnpm-workspace.yaml.bak xpnpm-workspace.yaml"],
+  [["lockfiles"], "package-lock.json pnpm-lock.yaml"],
+  [[], "package-lock.json.bak xpackage-lock.json package-lock.yaml"],
+  [[], "pnpm-lock.yml pnpm-lock.yaml.bak xpnpm-lock.yaml yarn.lock"],
+  [["toolConfig"], "tsconfig.json tsconfig.build.json turbo.json"],
+  [["toolConfig"], ".eslintrc .eslintrc.json .prettierrc .prettierrc.json"],
+  [["source", "toolConfig"], "eslint.config.js prettier.config.mjs"],
+  [["source", "toolConfig"], "vitest.config.ts vitest.workspace.ts"],
+  [[], "tsconfig.json.bak xtsconfig.json tsconfig.yaml tsconfig"],
+  [[], ".eslintignore x.eslintrc eslintrc.json"],
+  [[], ".prettierignore x.prettierrc prettierrc.json"],
+  [[], "turbo.jsonc xturbo.json turbo.yaml"],
+];
+
+test.each([
+  ...EXACT.flatMap(([groups, paths]) =>
+    paths.split(" ").map((path) => [path, groups] as const),
+  ),
+  ...ENDINGS.flatMap((ending) => [
+    [`a.${ending}`, ["source"]] as const,
+    [`a.test.${ending}`, ["source", "tests"]] as const,
+    [`a.spec.${ending}`, ["source", "tests"]] as const,
+    // The neighbours of each ending, which are in no group.
+    [`a.${ending}.bak`, []] as const,
+    [`a.test.${ending}.bak`, []] as const,
+    [`a.spec.${ending}.bak`, []] as const,
+    [`a${ending}`, []] as const,
+  ]),
+])("%s is in exactly %j, in any folder", (path, groups) => {
+  expect(groupsAnywhere(path)).toEqual([groups, groups]);
+});
+
 test("a change to the configuration of a tool is level 3 without declaring it", () => {
   expect(assessRisk(changeTo("tsconfig.json"), configured())).toEqual({
     level: 3,
@@ -289,6 +335,34 @@ test("a script whose value is not a text gives no command", () => {
 
   expect(commands(files, NPM)).toEqual({ test: ["npm", "run", "test"] });
 });
+
+test.each([[1], [null], [{ run: "eslint" }]])(
+  "a script whose value is %j gives no command",
+  (value) => {
+    const files = manifest({ scripts: { lint: value, test: "vitest" } });
+
+    expect(commands(files, NPM)).toEqual({ test: ["npm", "run", "test"] });
+  },
+);
+
+test("an empty package-lock.json still makes npm the package manager", () => {
+  expect(commands(scripts("lint"), { "package-lock.json": "" })).toEqual({
+    lint: ["npm", "run", "lint"],
+  });
+});
+
+test.each(["pnpm-lock.yaml", "package-lock.json", "package.json"])(
+  "an error of the reader for %s is not caught",
+  (failing) => {
+    const error = new Error(`cannot read ${failing}`);
+    const read: ReadFile = (path) => {
+      if (path === failing) throw error;
+      return reader(NPM)(path);
+    };
+
+    expect(() => typescript.defaults(read)).toThrow(error);
+  },
+);
 
 test("every pattern of the adapter is valid", () => {
   const patterns = Object.values(typescript.defaults(reader({})).paths).flat();

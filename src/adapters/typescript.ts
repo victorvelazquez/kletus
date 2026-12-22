@@ -60,9 +60,11 @@ function fields(value: unknown): Fields {
 
 /** The root package.json; one that is missing or broken counts as empty. */
 function readManifest(read: ReadFile): Fields {
+  // Outside the try: what read throws is not for the adapter to catch. A
+  // missing file is an empty text, which is not JSON either.
+  const text = read("package.json") ?? "";
   try {
-    // A missing file is an empty text, which is not JSON either.
-    return fields(JSON.parse(read("package.json") ?? ""));
+    return fields(JSON.parse(text));
   } catch {
     return {};
   }
