@@ -7,7 +7,7 @@ reports and small fixes. For anything larger, open an issue first.
 
 1. Fork the repository.
 2. Create a branch from an up-to-date `main`.
-3. Run `npm ci` and make your change.
+3. Run `npm ci` and make your change. The tests need gitleaks installed.
 4. Run `npm run check` before you push. The repository is public: whatever
    you push is published, even if the pull request is closed later.
 5. Open a pull request against `main`.

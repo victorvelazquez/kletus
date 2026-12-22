@@ -21,7 +21,7 @@ fast checks that are missing arrive with the rest of milestone 1 of the
 How the tool is installed on a machine is not decided yet. Until then, run
 `npm ci` and `npm run build` in a clone of this repository, and call
 `node <clone>/dist/cli.js check` from the repository you want to judge. It
-needs Node 26 or later and Git.
+needs Node 26 or later, Git and, for C01, gitleaks.
 
 ## The configuration file
 
@@ -144,6 +144,27 @@ base branch, like the rest of the configuration: a change cannot switch
 off a check for itself.
 
 An identifier that names no check is accepted and changes nothing.
+
+## C01, secrets
+
+C01 looks for secrets in the lines the change adds, with
+[gitleaks](https://github.com/gitleaks/gitleaks), which has to be
+installed: without it the check ends as `not-covered`. A secret that is in
+a line the change does not add is not reported.
+
+The rules are the ones of the `.gitleaks.toml` of the base branch, or the
+default rules of gitleaks when the base branch has none. A
+`gitleaks:allow` comment and a `.gitleaksignore` file are ignored: to
+accept a false positive, change `.gitleaks.toml` in a pull request of its
+own. The lines reach gitleaks without the name of their file, so a rule
+that looks at the path does not apply. The report names the rule and the
+line, never the secret. A relative `path` under `[extend]` is not found,
+because gitleaks runs outside the repository: the check ends in error.
+
+A file Git treats as binary is read when it is text, such as a file in
+UTF-16. Any other binary file is not scanned: a secret inside it is not
+seen. A file that cannot be read
+leaves the check as `not-covered`. C01 runs at every level.
 
 ## C02, the formatting
 
