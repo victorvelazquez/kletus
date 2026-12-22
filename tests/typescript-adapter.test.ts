@@ -195,6 +195,14 @@ const EXACT: [groups: string[], paths: string][] = [
   [["source", "tests"], "a.test.ts a.spec.ts __tests__/a.ts"],
   [["tests"], "__snapshots__/a.snap __tests__/a.css"],
   [["tests"], "__tests__/deep/a.css __snapshots__/deep/a.snap"],
+  [["tests"], "__tests__/README __snapshots__/README"],
+  [["toolConfig"], "vitest.workspace.json tsconfig-base.json .prettierrc.yaml"],
+  [
+    ["toolConfig"],
+    "eslint.config.json prettier.config.json vitest.config.json",
+  ],
+  [["source", "toolConfig"], "eslint.config.mjs prettier.config.ts"],
+  [["source", "toolConfig"], "vitest.config.mts .eslintrc.cjs"],
   [[], "a.test.css a.spec.css a.snap snapshots/a.snap"],
   [[], "__snapshots__x/a.snap x__snapshots__/a.snap"],
   [["manifests"], "package.json pnpm-workspace.yaml"],
@@ -221,6 +229,10 @@ test.each([
     [`a.${ending}`, ["source"]] as const,
     [`a.test.${ending}`, ["source", "tests"]] as const,
     [`a.spec.${ending}`, ["source", "tests"]] as const,
+    // Other names, which only the wildcard reaches.
+    [`b.${ending}`, ["source"]] as const,
+    [`one.test.${ending}`, ["source", "tests"]] as const,
+    [`one.spec.${ending}`, ["source", "tests"]] as const,
     // The neighbours of each ending, which are in no group.
     [`a.${ending}.bak`, []] as const,
     [`a.test.${ending}.bak`, []] as const,
