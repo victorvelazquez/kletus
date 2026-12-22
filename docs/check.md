@@ -291,6 +291,16 @@ follows the colon. The rule is `commit-message-format`, with one finding
 for each commit. A merge commit is not read, and what is not committed
 yet has no message to judge. C26 runs at every level.
 
+## C27, the branch name
+
+C27 blocks a change whose branch is not named
+`t<milestone>-<number>-<short-name>`, for a task of a plan, or
+`<type>-<short-name>`, with one of the types of C26. The short name is
+made of lower-case letters, digits and single hyphens: `t1-16-branch-name`
+and `fix-typo` pass, and `main`, `fix/typo` and `t1-16` do not. The rule
+is `branch-name-format`. C27 says it is not covered when `HEAD` is not on
+a branch. It runs at every level.
+
 ## The report
 
 With `--json`, the report goes to standard output in this form:
