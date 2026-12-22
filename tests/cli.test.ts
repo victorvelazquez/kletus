@@ -219,6 +219,29 @@ test("the commands judge with the adapters that exist", async () => {
   expect(JSON.parse(checked.stdout)).toMatchObject({ risk });
 });
 
+test("the commands judge with the profiles that exist", async () => {
+  const migration = "prisma/migrations/20261201000000_init/migration.sql";
+  const repo = createFixtureRepo("repo-ts");
+  open.push(repo);
+  repo.writeFile(
+    "kletus.json",
+    `${JSON.stringify({ branches: { production: "main" }, adapter: "typescript", profiles: { ".": ["prisma"] } })}\n`,
+  );
+  repo.commit("Add the configuration");
+  repo.git("switch", "--quiet", "--create", "work");
+  repo.writeFile(migration, "-- one\n");
+
+  const judged = await run(["risk", "--json"], { cwd: repo.dir });
+
+  expect(JSON.parse(judged.stdout)).toMatchObject({
+    risk: {
+      level: 3,
+      signals: [{ name: "migration", level: 3, files: [migration] }],
+    },
+  });
+  expect(judged.exitCode).toBe(0);
+});
+
 test.each([
   [["risk", "extra"]],
   [["risk", "--jsno"]],

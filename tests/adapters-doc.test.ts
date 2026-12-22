@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { ADAPTERS } from "../src/adapters/index.js";
 import { GENERIC_ADAPTER } from "../src/core/config/index.js";
-import { firstColumn, rowsOf } from "./helpers/markdown.ts";
+import { PROFILES } from "../src/profiles/index.js";
+import { firstColumn, rowsOf, unquoted } from "./helpers/markdown.ts";
 
 const DOC = readFileSync(
   new URL("../docs/adapters.md", import.meta.url),
@@ -29,4 +30,32 @@ test("the name of an adapter is read from its title, in lower case", () => {
 test("the document lists the two keys a repository declares", () => {
   const rows = rowsOf(DOC, ["Key", "Value", "Default", "Meaning"]);
   expect(firstColumn(rows)).toEqual(["adapter", "profiles"]);
+});
+
+/** A row of the table for each list of a profile that is not empty. */
+function profileRows(): string[][] {
+  return PROFILES.flatMap((profile) =>
+    [
+      ...Object.entries(profile.paths).map(
+        ([group, patterns]) => [`paths.${group}`, patterns] as const,
+      ),
+      ...Object.entries(profile.risk).map(
+        ([level, patterns]) => [`risk.${level}`, patterns] as const,
+      ),
+    ]
+      .filter(([, patterns]) => patterns.length > 0)
+      .map(([list, patterns]) => [profile.name, list, patterns.join(", ")]),
+  );
+}
+
+test("the document lists the patterns of each profile, in their order", () => {
+  const rows = rowsOf(DOC, ["Profile", "List", "Patterns"]).map(
+    ([profile = "", list = "", patterns = ""]) => [
+      unquoted(profile),
+      unquoted(list),
+      patterns.split(", ").map(unquoted).join(", "),
+    ],
+  );
+
+  expect(rows.sort()).toEqual(profileRows().sort());
 });

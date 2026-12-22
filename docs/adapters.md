@@ -29,9 +29,6 @@ without symbols; the root itself is `.`:
 A name that is not an adapter or a profile of the installed version is an
 error.
 
-This version has no profile yet: the profile names in the example arrive
-with the next change.
-
 ## The generic adapter
 
 `generic` adds nothing: the repository declares its own commands and its
@@ -116,3 +113,21 @@ folder. If it needs a change in the core, the contract is incomplete and
 is fixed there first.
 
 A profile is data. One that needs code is in the wrong place.
+
+## The profiles
+
+Each pattern is relative to the folder the repository assigns the profile
+to.
+
+| Profile  | List               | Patterns                                                                                         |
+| -------- | ------------------ | ------------------------------------------------------------------------------------------------ |
+| `nestjs` | `risk.level3`      | `**/*.guard.ts`, `**/*.strategy.ts`, `**/auth/**`, `src/main.ts`                                 |
+| `nestjs` | `risk.level2`      | `**/*.controller.ts`, `**/*.service.ts`, `**/*.resolver.ts`, `**/*.gateway.ts`, `**/*.module.ts` |
+| `nestjs` | `paths.tests`      | `**/*.e2e-spec.ts`                                                                               |
+| `nestjs` | `paths.toolConfig` | `nest-cli.json`                                                                                  |
+| `prisma` | `paths.migrations` | `prisma/schema.prisma`, `prisma/schema/**`, `prisma/migrations/**`                               |
+| `react`  | `paths.source`     | `**/*.css`, `**/*.scss`, `**/*.svg`, `**/*.html`                                                 |
+| `react`  | `paths.toolConfig` | `vite.config.*`                                                                                  |
+
+With the `prisma` profile, a change to a migration is risk level 3 without
+the repository naming that path.
