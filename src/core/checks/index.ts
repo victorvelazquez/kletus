@@ -35,6 +35,10 @@ import { affectedTests } from "./c06-affected-tests.js";
 import { createWeakenedTests, weakenedTests } from "./c07-weakened-tests.js";
 import { createExceptions, exceptions } from "./c08-exceptions.js";
 import { changeSize, countedLines } from "./c09-change-size.js";
+import {
+  createNewDependencies,
+  newDependencies,
+} from "./c10-new-dependencies.js";
 import { commitMessage, TYPES } from "./c26-commit-message.js";
 import { branchName } from "./c27-branch-name.js";
 import type { Check } from "./contract.js";
@@ -46,12 +50,14 @@ export {
   commitMessage,
   countedLines,
   createExceptions,
+  createNewDependencies,
   createSecrets,
   createWeakenedTests,
   exceptions,
   format,
   linkedTask,
   lint,
+  newDependencies,
   secrets,
   types,
   TYPES,
