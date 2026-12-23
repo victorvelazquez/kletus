@@ -3,7 +3,7 @@
 // text comes from the change, so whoever is judged writes it: a file that should
 // be readable and is broken throws, and never counts as one without dependencies.
 
-import { parseAllDocuments } from "yaml";
+import { isScalar, parseAllDocuments, visit } from "yaml";
 import type { Dependency } from "../core/extensions/index.js";
 
 type Fields = Record<string, unknown>;
@@ -23,8 +23,11 @@ const PNPM_SECTIONS = [
 
 const LOCAL_PREFIXES = ["workspace:", "file:", "link:"];
 
-/** How pnpm writes the version of a package that is a folder of the disk. */
-const LINKED_VERSION = /^(?:link|file):/;
+/** How pnpm starts the version of a package of the disk with another name. */
+const OWN_NAME = /^(?:@[^/@]+\/)?[^/@]+@(?=file:)/;
+
+/** The only registry whose packages count as known by name and version. */
+const REGISTRY = "https://registry.npmjs.org";
 
 const EXACT_VERSION =
   /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -60,17 +63,38 @@ function parseYaml(path: string, text: string): Fields[] {
   // For pnpm a lone carriage return ends a line, also in a comment. For `yaml`
   // it does not, and what comes after it would be lost.
   const lines = text.replace(/\r\n?/g, "\n");
-  return parseObjects(path, "YAML", () =>
-    // pnpm obeys the merge key, `<<`: without the option, what it brings is lost.
-    parseAllDocuments(lines, { merge: true })
-      .map((document) => {
-        // Unlike `parse`, this keeps the errors in the document.
-        if (document.errors.length > 0) throw new Error("broken");
-        return document.toJS() as unknown;
-      })
-      // `pnpm add --config` ends a new lockfile with an empty document.
-      .filter((root) => root !== null),
-  );
+  return parseObjects(path, "YAML", () => {
+    // When pnpm cannot read a file with the marks of a conflict of Git, it takes
+    // lines out until it can: what it installs is not what is read here.
+    if (lines.includes("<<<<<<<")) throw new Error("broken");
+    return (
+      // pnpm obeys the merge key, `<<`: without the option, what it brings is lost.
+      parseAllDocuments(lines, { merge: true })
+        .map((document) => {
+          // Unlike `parse`, this keeps the errors in the document.
+          if (document.errors.length > 0) throw new Error("broken");
+          // The reader of pnpm gives another name to these keys, or merges what
+          // `yaml` does not, and pnpm 10 writes on what an alias shares. pnpm
+          // writes none of them.
+          visit(document, {
+            Alias() {
+              throw new Error("broken");
+            },
+            Pair(_, { key }) {
+              const isText =
+                isScalar(key) &&
+                key.tag === undefined &&
+                (typeof key.value === "string" || key.source === "<<") &&
+                key.value !== "__proto__";
+              if (!isText) throw new Error("broken");
+            },
+          });
+          return document.toJS() as unknown;
+        })
+        // `pnpm add --config` ends a new lockfile with an empty document.
+        .filter((root) => root !== null)
+    );
+  });
 }
 
 /**
@@ -105,6 +129,22 @@ function wanted(path: string, manifest: Fields): Wanted[] {
   );
 }
 
+/** What a file says of where a package comes from. */
+type Origin = "disk" | "registry" | "elsewhere";
+
+function asksForDisk(spec: string): boolean {
+  return LOCAL_PREFIXES.some((prefix) => spec.startsWith(prefix));
+}
+
+/**
+ * True for the address of that version in the registry, letter by letter, and
+ * for none: whoever installs then asks the registry for the name and version.
+ */
+function isOfRegistry(address: unknown, name: string, version: unknown) {
+  const file = `${name.slice(name.lastIndexOf("/") + 1)}-${String(version)}.tgz`;
+  return address === undefined || address === `${REGISTRY}/${name}/-/${file}`;
+}
+
 /**
  * The dependency, with the version that some file gives for it, if any. `fixed`
  * is what a lockfile says of the package, to compare when there is no version.
@@ -112,16 +152,15 @@ function wanted(path: string, manifest: Fields): Wanted[] {
 function dependency(
   [name, spec]: Wanted,
   version: unknown,
-  linked: boolean,
+  origin: Origin,
   fixed: readonly unknown[] = [],
 ): Dependency {
-  const local =
-    linked || LOCAL_PREFIXES.some((prefix) => spec.startsWith(prefix));
+  const local = origin === "disk";
   // An alias, an address of Git and a URL do not come from the registry by
   // name and version, even when the lockfile has a version for that name. What
   // a catalog of pnpm gives does, unless it is one of those.
   const known =
-    !local &&
+    origin === "registry" &&
     (spec.startsWith("catalog:") || !/[:/]/.test(spec)) &&
     typeof version === "string" &&
     EXACT_VERSION.test(version);
@@ -151,8 +190,25 @@ function installed(packages: Fields, folder: string, name: string): Fields {
 
 function readManifest(path: string, text: string): Dependency[] {
   return wanted(path, parseJson(path, text)).map((want) =>
-    dependency(want, want[1], false),
+    dependency(want, want[1], asksForDisk(want[1]) ? "disk" : "registry"),
   );
+}
+
+/** The address of an entry: npm obeys `_resolved` when there is no other. */
+function addressOf({ resolved, _resolved }: Fields): unknown {
+  return resolved === undefined ? _resolved : resolved;
+}
+
+/** Where npm takes a package from: what it asks for is not enough to tell. */
+function npmOrigin([name, spec]: Wanted, entry: Fields): Origin {
+  const { link, name: real = name, version, resolved } = entry;
+  const file = typeof resolved === "string" && resolved.startsWith("file:");
+  if (link === true || (file && asksForDisk(spec))) return "disk";
+  return link === undefined &&
+    real === name &&
+    isOfRegistry(addressOf(entry), name, version)
+    ? "registry"
+    : "elsewhere";
 }
 
 function readLockfile(path: string, text: string): Dependency[] {
@@ -165,10 +221,10 @@ function readLockfile(path: string, text: string): Dependency[] {
     if (folder.includes("node_modules/") || !isObject(content)) return [];
     return wanted(path, content).map((want) => {
       const entry = installed(packages, folder, want[0]);
-      const { name, version, resolved, integrity } = entry;
+      const { name, version, integrity } = entry;
       // Not the whole entry: the rest can change while the package does not.
-      const fixed = [name, version, resolved, integrity];
-      return dependency(want, version, entry.link === true, fixed);
+      const fixed = [name, version, addressOf(entry), integrity];
+      return dependency(want, version, npmOrigin(want, entry), fixed);
     });
   });
 }
@@ -194,21 +250,65 @@ function withoutPeers(version: string): string {
   return version.slice(0, end);
 }
 
-/** Where a package comes from, as a list in a fixed order; null if not told. */
-function resolutionOf(packages: unknown, key: string): unknown {
-  if (!isObject(packages) || !Object.hasOwn(packages, key)) return null;
-  const entry = packages[key];
-  if (!isObject(entry) || !isObject(entry.resolution)) return null;
+/** What `packages` or `snapshots` has for a key; empty if it has nothing. */
+function entryOf(list: unknown, key: string): Fields {
+  const entry = isObject(list) ? list[key] : null;
+  return isObject(entry) ? entry : {};
+}
+
+/** Where `packages` says that a package comes from; null if not told. */
+function resolutionOf(packages: unknown, key: string): Fields | null {
+  const { resolution } = entryOf(packages, key);
+  return isObject(resolution) ? resolution : null;
+}
+
+/** A resolution as a list in a fixed order, to compare it. */
+function listed(resolution: Fields | null): unknown {
+  if (resolution === null) return null;
   return (
-    Object.entries(entry.resolution)
+    Object.entries(resolution)
       // Some versions of pnpm write it and others do not, for the same package.
       .filter(([field]) => field !== "gitHosted")
       .sort(([a], [b]) => (a < b ? -1 : 1))
   );
 }
 
+/**
+ * Where pnpm takes a package from. Without a resolution in `packages` it is not
+ * told: pnpm always writes it there, and some versions obey one that is only in
+ * `snapshots`. The entries of the package in both lists can also change what it
+ * is: pnpm obeys an `id`, a `name` or a `version` before their key.
+ */
+function pnpmOrigin(
+  name: string,
+  version: string,
+  resolution: Fields | null,
+  entries: readonly Fields[],
+): Origin {
+  const says = (field: string) =>
+    entries.some((entry) => entry[field] !== undefined);
+  if (version.startsWith("link:")) return "disk";
+  if (resolution === null || says("id")) return "elsewhere";
+  const { type, tarball } = resolution;
+  if (version.startsWith("file:")) {
+    const file = typeof tarball === "string" && tarball.startsWith("file:");
+    return type === "directory" || (type === undefined && file)
+      ? "disk"
+      : "elsewhere";
+  }
+  const plain = Object.keys(resolution).every(
+    (field) => field === "integrity" || field === "tarball",
+  );
+  return plain &&
+    !says("name") &&
+    !says("version") &&
+    isOfRegistry(tarball, name, version)
+    ? "registry"
+    : "elsewhere";
+}
+
 function pnpmDependency(
-  packages: unknown,
+  { packages, snapshots }: Fields,
   name: string,
   entry: unknown,
 ): Dependency | null {
@@ -216,12 +316,24 @@ function pnpmDependency(
   const { specifier, version } = entry;
   if (typeof specifier !== "string" || typeof version !== "string") return null;
   const exact = withoutPeers(version);
-  return dependency([name, specifier], exact, LINKED_VERSION.test(version), [
+  const byName = resolutionOf(packages, `${name}@${exact}`);
+  const byVersion = resolutionOf(packages, exact);
+  // A package of the disk with a name of its own: its version is its key.
+  const [own = ""] = OWN_NAME.exec(exact) ?? [];
+  const start = own === "" ? `${name}@` : "";
+  const origin = pnpmOrigin(
+    name,
+    exact.slice(own.length),
+    own === "" ? byName : byVersion,
+    // The keys of `snapshots` have the peers.
+    [entryOf(packages, start + exact), entryOf(snapshots, start + version)],
+  );
+  return dependency([name, specifier], exact, origin, [
     exact,
     // The key of an alias is its version. Both go in: with only one of them, an
     // entry that pnpm does not use could hide a change in the other.
-    resolutionOf(packages, `${name}@${exact}`),
-    resolutionOf(packages, exact),
+    listed(byName),
+    listed(byVersion),
   ]);
 }
 
@@ -233,7 +345,7 @@ function pnpmDependency(
  */
 function readPnpmLockfile(path: string, text: string): Dependency[] {
   return parseYaml(path, text).flatMap((document) => {
-    const { lockfileVersion, importers, packages } = document;
+    const { lockfileVersion, importers } = document;
     if (lockfileVersion !== "9.0") {
       throw new Error(`${path}: only lockfile version 9.0 is read`);
     }
@@ -246,7 +358,7 @@ function readPnpmLockfile(path: string, text: string): Dependency[] {
         throw new Error(`${path}: a folder of importers is not an object`);
       }
       return entries(path, folder, PNPM_SECTIONS, (name, entry) =>
-        pnpmDependency(packages, name, entry),
+        pnpmDependency(document, name, entry),
       );
     });
   });

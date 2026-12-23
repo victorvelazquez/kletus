@@ -40,7 +40,8 @@ function byNameAndVersion(a: Dependency, b: Dependency): number {
 
 /**
  * What to ask: one dependency for each name and version. A name that some file
- * declares as local is code of the repository, and is not asked for. One without
+ * declares as local is code of the repository, and is not asked for, unless a
+ * lockfile fixes something else for it, such as another package. One without
  * a version takes those that the change adds for that name and that same spec,
  * such as the one a lockfile gives to the range of a manifest; if there are
  * none, those that the files already had for them. The version of another spec
@@ -54,7 +55,8 @@ function questions(
   const asked = new Map<string, Dependency>();
   for (const { dependency } of added) {
     const { name, spec, version, locked } = dependency;
-    if (current.some((other) => other.local && other.name === name)) continue;
+    const local = current.some((other) => other.local && other.name === name);
+    if (local && locked === null) continue;
     let options = [dependency];
     if (version === null && locked === null) {
       const known = added.some(

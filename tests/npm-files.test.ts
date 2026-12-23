@@ -166,6 +166,72 @@ test.each([
   ]);
 });
 
+const SITE = "https://registry.npmjs.org";
+
+/** What package-lock.json gives for one dependency, with this entry. */
+function entryOf(name: string, spec: string, entry: object): unknown {
+  return lockfile({
+    "": { dependencies: { [name]: spec } },
+    [`node_modules/${name}`]: { version: "1.2.3", ...entry },
+  });
+}
+
+test.each([
+  ["a", {}],
+  ["a", { resolved: `${SITE}/a/-/a-1.2.3.tgz`, name: "a" }],
+  ["a", { resolved: `${SITE}/a/-/a-1.2.3.tgz`, _resolved: "x" }],
+  ["@s/a", { resolved: `${SITE}/@s/a/-/a-1.2.3.tgz` }],
+])("package-lock.json has the version of %s, with %j", (name, entry) => {
+  expect(entryOf(name, "^1.0.0", entry)).toEqual([
+    dependency(name, "^1.0.0", "1.2.3"),
+  ]);
+});
+
+test.each([
+  ["another package", { name: "b" }],
+  ["another name, at its address", { name: "b", resolved: "/a/-/a-1.2.3.tgz" }],
+  ["the address of another package", { resolved: "/b/-/b-1.2.3.tgz" }],
+  ["the address of another version", { resolved: "/a/-/a-1.2.4.tgz" }],
+  ["an address that goes up", { resolved: "/a/-/../../b/-/b-1.2.3.tgz" }],
+  ["something after the address", { resolved: "/a/-/a-1.2.3.tgz?x" }],
+  ["another server", { resolved: "https://e.test/a/-/a-1.2.3.tgz" }],
+  [
+    "another protocol",
+    { resolved: `${SITE.replace("s:", ":")}/a/-/a-1.2.3.tgz` },
+  ],
+  ["a file of the disk", { resolved: "file:a.tgz" }],
+  ["an address in a list", { resolved: [`${SITE}/a/-/a-1.2.3.tgz`] }],
+  ["an address that is null", { resolved: null }],
+  ["a link that is not true", { link: 1 }],
+  ["the other field with an address", { _resolved: "https://e.test/b.tgz" }],
+])("package-lock.json does not give a version for %s", (_name, entry) => {
+  const { name = null, resolved = null } = entry as Record<string, unknown>;
+  const address =
+    typeof resolved === "string" && resolved.startsWith("/")
+      ? SITE + resolved
+      : resolved;
+  const given = "resolved" in entry ? { ...entry, resolved: address } : entry;
+  const { _resolved: other = address } = entry as Record<string, unknown>;
+  expect(entryOf("a", "^1.0.0", given)).toEqual([
+    fixed("a", "^1.0.0", name, "1.2.3", other, null),
+  ]);
+});
+
+test.each([
+  ["file:x.tgz", { resolved: "file:x.tgz" }, true],
+  ["file:x", { link: true, resolved: "x" }, true],
+  ["file:x", {}, false],
+  ["file:x", { resolved: "https://e.test/file:x" }, false],
+  ["file:x", { resolved: ["file:x"] }, false],
+])("%s with the entry %j is local: %s", (spec, entry, local) => {
+  const { resolved = null } = entry as Record<string, unknown>;
+  expect(entryOf("a", spec, entry)).toEqual([
+    local
+      ? dependency("a", spec, null, true)
+      : fixed("a", spec, null, "1.2.3", resolved, null),
+  ]);
+});
+
 test.each(["workspace:*", "file:../a", "link:../a"])("%s is local", (spec) => {
   expect(one(spec)).toEqual([dependency("a", spec, null, true)]);
 });
@@ -268,7 +334,7 @@ test("a package of the workspace is local", () => {
     }),
   ).toEqual([
     dependency("api", "*", null, true),
-    dependency("web", "*", "1.0.0"),
+    fixed("web", "*", null, "1.0.0", null, null),
   ]);
 });
 
@@ -386,8 +452,12 @@ importers:
 
 packages:
 
-  is-number@6.0.0:
+  is-odd@3.0.1:
     resolution: {integrity: sha512-example}
+  left-pad@1.3.0:
+    resolution: {integrity: sha512-example}
+  root-sib@file:sib:
+    resolution: {directory: sib, type: directory}
 `;
 
 function pnpm(text: string, path = PNPM): unknown {
@@ -399,10 +469,25 @@ function importers(text: string): string {
   return `lockfileVersion: '9.0'\nimporters: ${text}\n`;
 }
 
-/** What a lockfile of pnpm gives for one dependency. */
-function locked(specifier: string, version: string): unknown {
-  const entry = JSON.stringify({ specifier, version });
-  return pnpm(importers(`{ .: { dependencies: { a: ${entry} } } }`));
+/** The same, with a package of the registry, in 1.0.0, for each name. */
+function installs(names: string[], text: string): string {
+  const packages = names.map((name) => [
+    `${name}@1.0.0`,
+    { resolution: { integrity: "x" } },
+  ]);
+  return `${importers(text)}packages: ${JSON.stringify(Object.fromEntries(packages))}\n`;
+}
+
+/** What a lockfile of pnpm gives for one dependency, with these packages. */
+function locked(
+  specifier: string,
+  version: string,
+  packages: object = {},
+  name = "a",
+): unknown {
+  const entry = JSON.stringify({ [name]: { specifier, version } });
+  const text = importers(`{ .: { dependencies: ${entry} } }`);
+  return pnpm(`${text}packages: ${JSON.stringify(packages)}\n`);
 }
 
 test.each([PNPM, `apps/${PNPM}`])("%s gives what installs", (path) => {
@@ -418,7 +503,10 @@ test.each([
   ["10.0.1(eslint@10.10.0(jiti@1.21.7))", "10.0.1"],
   ["1.2.3-beta.1(a@1.0.0)(b@2.0.0)", "1.2.3-beta.1"],
 ])("the version '%s' of pnpm-lock.yaml gives %s", (version, exact) => {
-  expect(locked("^1.0.0", version)).toEqual([dependency("a", "^1.0.0", exact)]);
+  const packages = { [`a@${exact}`]: { resolution: { integrity: "x" } } };
+  expect(locked("^1.0.0", version, packages)).toEqual([
+    dependency("a", "^1.0.0", exact),
+  ]);
 });
 
 test.each([
@@ -441,7 +529,8 @@ test.each([
 });
 
 test.each(CATALOGS)("%s has the version of pnpm-lock.yaml", (specifier) => {
-  expect(locked(specifier, "1.2.3(b@1.0.0)")).toEqual([
+  const packages = { "a@1.2.3": { resolution: { integrity: "x" } } };
+  expect(locked(specifier, "1.2.3(b@1.0.0)", packages)).toEqual([
     dependency("a", specifier, "1.2.3"),
   ]);
   expect(locked(specifier, "b@1.2.3")).toEqual([
@@ -501,14 +590,155 @@ test("each document of pnpm-lock.yaml has its own packages", () => {
 });
 
 test.each([
-  ["workspace:*", "link:../../packages/shared"],
-  ["workspace:*", "1.0.0"],
-  ["file:../../sib", "1.0.0"],
-  ["^1.0.0", "link:../x"],
-  ["^1.0.0", "file:x"],
-])("%s that installs %s is local", (specifier, version) => {
-  expect(locked(specifier, version)).toEqual([
-    dependency("a", specifier, null, true),
+  ["a", { integrity: "x" }],
+  ["a", { integrity: "x", tarball: `${SITE}/a/-/a-1.2.3.tgz` }],
+  ["@s/a", { tarball: `${SITE}/@s/a/-/a-1.2.3.tgz` }],
+])("pnpm-lock.yaml has the version of %s, with %j", (name, resolution) => {
+  const packages = { [`${name}@1.2.3`]: { resolution } };
+  expect(locked("^1.0.0", "1.2.3", packages, name)).toEqual([
+    dependency(name, "^1.0.0", "1.2.3"),
+  ]);
+});
+
+test.each<[string, Record<string, unknown>]>([
+  ["another server", { tarball: "https://e.test/a/-/a-1.2.3.tgz" }],
+  ["another package", { tarball: `${SITE}/b/-/b-1.2.3.tgz` }],
+  ["a file of the disk", { tarball: "file:a.tgz" }],
+  ["a type", { type: "git" }],
+  ["a field that is not known", { integrity: "x", path: "y" }],
+])("pnpm-lock.yaml does not give a version for %s", (_name, resolution) => {
+  const packages = { "a@1.2.3": { resolution } };
+  expect(locked("^1.0.0", "1.2.3", packages)).toEqual([
+    fixed("a", "^1.0.0", "1.2.3", Object.entries(resolution), null),
+  ]);
+});
+
+test.each([
+  ["packages", "a@1.2.3", { version: "1.0.0" }],
+  ["packages", "a@1.2.3", { name: "b" }],
+  ["packages", "a@1.2.3", { id: "b@1.0.0" }],
+  ["snapshots", "a@1.2.3(b@1.0.0)", { version: "1.0.0" }],
+])("%s of pnpm-lock.yaml cannot say that %s is %j", (list, key, more) => {
+  const from = { resolution: { integrity: "x" } };
+  const packages = { "a@1.2.3": from };
+  const text = JSON.stringify({
+    lockfileVersion: "9.0",
+    importers: {
+      ".": {
+        dependencies: { a: { specifier: "*", version: "1.2.3(b@1.0.0)" } },
+      },
+    },
+    packages,
+    [list]: { [key]: { ...(list === "packages" ? from : {}), ...more } },
+  });
+  expect(pnpm(text)).toEqual([
+    fixed("a", "*", "1.2.3", [["integrity", "x"]], null),
+  ]);
+});
+
+test("a resolution that is only in snapshots does not count", () => {
+  const entry = "{ specifier: ^1.0.0, version: 1.2.3 }";
+  const text = importers(`{ .: { dependencies: { a: ${entry} } } }`);
+  const snapshots = "snapshots: { a@1.2.3: { resolution: { integrity: x } } }";
+  expect(pnpm(`${text}packages: { a@1.2.3: {} }\n${snapshots}\n`)).toEqual([
+    fixed("a", "^1.0.0", "1.2.3", null, null),
+  ]);
+});
+
+const FOLDER = { directory: "x", type: "directory" };
+
+test.each<[string, string, object]>([
+  ["workspace:*", "link:../../packages/shared", {}],
+  ["^1.0.0", "link:../x", {}],
+  ["workspace:*", "file:x(b@1.0.0)", FOLDER],
+  ["^1.0.0", "file:x", FOLDER],
+  ["file:x", "file:x", { integrity: "x", tarball: "file:x" }],
+])(
+  "%s that installs %s, with %j, is local",
+  (specifier, version, resolution) => {
+    expect(locked(specifier, version, { "a@file:x": { resolution } })).toEqual([
+      dependency("a", specifier, null, true),
+    ]);
+  },
+);
+
+test.each<[string, string, Record<string, unknown>]>([
+  ["workspace:*", "1.0.0", { integrity: "x" }],
+  ["file:x", "b@1.0.0", { integrity: "x" }],
+  ["github:a/b", "file:x", { repo: "r", type: "git" }],
+  ["^1.0.0", "file:x", { tarball: "https://e.test/file:x" }],
+  ["file:x", "file:x", { tarball: ["file:x"] }],
+  ["file:x", "file:x", { tarball: "file:x", type: "git" }],
+  ["^1.0.0", "my-file:x", FOLDER],
+  ["^1.0.0", "b@link:x", FOLDER],
+])("%s that installs %s, with %j, is not local", (specifier, version, from) => {
+  const packages = { [`a@${version}`]: { resolution: from } };
+  expect(locked(specifier, version, packages)).toEqual([
+    fixed("a", specifier, version, Object.entries(from), null),
+  ]);
+});
+
+test.each(["b@file:x", "@s/b@file:x", "@s/b@file:x(c@1.0.0)"])(
+  "%s is local, with a name of its own",
+  (version) => {
+    const key = version.replace("(c@1.0.0)", "");
+    const packages = { [key]: { resolution: FOLDER } };
+    expect(locked("file:x", version, packages)).toEqual([
+      dependency("a", "file:x", null, true),
+    ]);
+    const other = {
+      [key]: { resolution: { type: "git" } },
+      [`a@${key}`]: { resolution: FOLDER },
+    };
+    expect(locked("file:x", version, other)).toEqual([
+      fixed("a", "file:x", key, Object.entries(FOLDER), [["type", "git"]]),
+    ]);
+    const alone = { [`a@${key}`]: { resolution: FOLDER } };
+    expect(locked("file:x", version, alone)).toEqual([
+      fixed("a", "file:x", key, Object.entries(FOLDER), null),
+    ]);
+  },
+);
+
+test.each(["packages", "snapshots"])(
+  "a file of the disk with an id in %s is not local",
+  (list) => {
+    const from = { tarball: "file:x" };
+    const key = "b@file:x";
+    const text = JSON.stringify({
+      lockfileVersion: "9.0",
+      importers: {
+        ".": { dependencies: { a: { specifier: "file:x", version: key } } },
+      },
+      packages: { [key]: { resolution: from, version: "1.0.0" } },
+      snapshots: { [key]: {} },
+    });
+    expect(pnpm(text)).toEqual([dependency("a", "file:x", null, true)]);
+    const lists = JSON.parse(text) as Record<string, Record<string, object>>;
+    lists[list] = { [key]: { ...lists[list]?.[key], id: "c@1.0.0" } };
+    expect(pnpm(JSON.stringify(lists))).toEqual([
+      fixed("a", "file:x", key, null, [["tarball", "file:x"]]),
+    ]);
+  },
+);
+
+test("the resolution of another key does not make up for a bad one or none", () => {
+  const packages = {
+    "a@1.2.3": { resolution: { type: "git" } },
+    "1.2.3": { resolution: { integrity: "x" } },
+  };
+  expect(locked("^1.0.0", "1.2.3", packages)).toEqual([
+    fixed("a", "^1.0.0", "1.2.3", [["type", "git"]], [["integrity", "x"]]),
+  ]);
+  const alone = { "1.2.3": packages["1.2.3"] };
+  expect(locked("^1.0.0", "1.2.3", alone)).toEqual([
+    fixed("a", "^1.0.0", "1.2.3", null, [["integrity", "x"]]),
+  ]);
+});
+
+test("a file of the disk that packages does not have is not local", () => {
+  expect(locked("file:x", "file:x")).toEqual([
+    fixed("a", "file:x", "file:x", null, null),
   ]);
 });
 
@@ -532,7 +762,8 @@ test("a folder of pnpm-lock.yaml gives its five sections, in order", () => {
     `{ ${name}: { specifier: 1.0.0, version: 1.0.0 } }`;
   expect(
     pnpm(
-      importers(
+      installs(
+        ["p", "d", "o", "c", "m"],
         `{ .: { optionalDependencies: ${section("o")}, ` +
           `devDependencies: ${section("d")}, ` +
           `packageManagerDependencies: ${section("m")}, ` +
@@ -563,7 +794,9 @@ importers:
 
 packages:
 
-  '@pnpm/exe.linux-x64@12.30.1':
+  is-number@7.0.0:
+    resolution: {integrity: sha512-example}
+  pnpm@12.30.1:
     resolution: {integrity: sha512-example}
 
 ---
@@ -583,7 +816,8 @@ test("a pnpm-lock.yaml with two documents gives what the two declare", () => {
 
 test("each document of pnpm-lock.yaml is read, wherever it is", () => {
   const list = (name: string) =>
-    importers(
+    installs(
+      [name],
       `{ .: { dependencies: { ${name}: { specifier: 1.0.0, version: 1.0.0 } } } }`,
     );
   expect(pnpm(`${list("a")}${PNPM_OWN}${list("b")}`)).toEqual([
@@ -605,7 +839,7 @@ test("a lone carriage return ends a line of pnpm-lock.yaml", () => {
   const text =
     `\n  .:\n    dependencies:\n${entry("a")}\n` +
     `      # x\r${entry("b")}\r      # y\r${entry("c")}`;
-  expect(pnpm(importers(text))).toEqual(
+  expect(pnpm(installs(["a", "b", "c"], text))).toEqual(
     ["a", "b", "c"].map((name) => dependency(name, "1.0.0", "1.0.0")),
   );
 });
@@ -628,22 +862,24 @@ test.each(["{ .: {} }", "\n  .:", "{}"])(
 test("an empty folder does not hide the ones after it", () => {
   const list = "{ a: { specifier: 1.0.0, version: 1.0.0 } }";
   expect(
-    pnpm(importers(`{ .: null, x: {}, y: { dependencies: ${list} } }`)),
+    pnpm(installs(["a"], `{ .: null, x: {}, y: { dependencies: ${list} } }`)),
   ).toEqual([dependency("a", "1.0.0", "1.0.0")]);
 });
 
 test("a merge key of pnpm-lock.yaml brings its dependencies", () => {
-  const list = "{ a: { specifier: ^1.0.0, version: 1.2.0 } }";
-  expect(pnpm(importers(`{ .: { <<: { dependencies: ${list} } } }`))).toEqual([
-    dependency("a", "^1.0.0", "1.2.0"),
-  ]);
+  const list = "{ a: { specifier: ^1.0.0, version: 1.0.0 } }";
+  expect(
+    pnpm(installs(["a"], `{ .: { <<: { dependencies: ${list} } } }`)),
+  ).toEqual([dependency("a", "^1.0.0", "1.0.0")]);
 });
 
 test("a name of the prototype is one more name in pnpm-lock.yaml", () => {
-  const list = "{ __proto__: { specifier: 1.0.0, version: 1.0.0 } }";
-  expect(pnpm(importers(`{ __proto__: { dependencies: ${list} } }`))).toEqual([
-    dependency("__proto__", "1.0.0", "1.0.0"),
-  ]);
+  const list = "{ constructor: { specifier: 1.0.0, version: 1.0.0 } }";
+  expect(
+    pnpm(
+      installs(["constructor"], `{ constructor: { dependencies: ${list} } }`),
+    ),
+  ).toEqual([dependency("constructor", "1.0.0", "1.0.0")]);
 });
 
 const ONLY_9 = "only lockfile version 9.0 is read";
@@ -659,6 +895,13 @@ test.each([
   ["no version", "importers: {}", ONLY_9],
   ["broken YAML", "a: [", NOT_YAML],
   ["a repeated key", "a: 1\na: 2", NOT_YAML],
+  ["a key in a list", "a: { ? [b] : 1 }", NOT_YAML],
+  ["a key in an alias", "a: &a b\n? *a\n: 1", NOT_YAML],
+  ["a key with a tag", "a: { !!str <<: { b: 1 } }", NOT_YAML],
+  ["an alias", "a: &a b\nc: *a", NOT_YAML],
+  ["a key that is not a text", "%YAML 1.1\n---\na: { no: 1 }", NOT_YAML],
+  ["the marks of a conflict", `a: "<<<<<<< b"`, NOT_YAML],
+  ["the prototype as a key", "a: { __proto__: { b: 1 } }", NOT_YAML],
   ...[
     ["broken YAML", "a: [", NOT_YAML],
     ["too many aliases", `x: &a 1\ny: [${"*a, ".repeat(200)}]`, NOT_YAML],
