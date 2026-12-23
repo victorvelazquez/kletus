@@ -8,7 +8,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { runCheck } from "../src/core/commands/check.js";
+import type { Check, CheckContext } from "../src/core/checks/index.js";
+import { judge, runCheck } from "../src/core/commands/check.js";
+import type {
+  Adapter,
+  DependencySource,
+} from "../src/core/extensions/index.js";
 import { exitCode } from "../src/core/report/index.js";
 import { OTHER_CHECKS } from "./helpers/config.ts";
 import {
@@ -516,4 +521,112 @@ test("does not change the repository", async () => {
 
   expect(report.result).toBe("pass");
   expect(snapshot()).toEqual(before);
+});
+
+/** A source of dependencies that no other one is equal to. */
+function source(): DependencySource {
+  return { declared: () => null, lookup: () => Promise.resolve([]) };
+}
+
+function adapter(name: string, dependencies?: DependencySource): Adapter {
+  return {
+    name,
+    defaults: () => ({ commands: {}, paths: {} }),
+    ...(dependencies === undefined ? {} : { dependencies }),
+  };
+}
+
+/** The context a check gets in a repository, with these adapters. */
+async function contextOf(
+  repo: FixtureRepo,
+  adapters: Adapter[],
+  base: string | null = null,
+): Promise<CheckContext> {
+  const seen: CheckContext[] = [];
+  const spy: Check = {
+    id: "C90",
+    name: "spy",
+    effects: ["block", "block", "block", "block"],
+    run(context) {
+      seen.push(context);
+      return { status: "pass" };
+    },
+  };
+
+  const report = await judge(
+    { cwd: repo.dir, base, extensions: { adapters, profiles: [] } },
+    [spy],
+  );
+
+  expect(report.error).toBeNull();
+  expect(report.result).toBe("pass");
+  const [context] = seen;
+  if (context === undefined) throw new Error("the check did not run");
+  return context;
+}
+
+test("a check gets the source of dependencies of the adapter", async () => {
+  const repo = createRepo({ ...MINIMAL, adapter: "a" });
+  const own = source();
+
+  const context = await contextOf(repo, [adapter("a", own)]);
+
+  expect(context.dependencies).toBe(own);
+});
+
+test.each(["generic", "plain"])(
+  "with the adapter %s, which brings no source, the context has none",
+  async (name) => {
+    const repo = createRepo({ ...MINIMAL, adapter: name });
+
+    const context = await contextOf(repo, [
+      adapter("other", source()),
+      adapter("plain"),
+    ]);
+
+    expect(context).not.toHaveProperty("dependencies");
+  },
+);
+
+test.each([null, "main"])(
+  "a change cannot choose the source of its dependencies, with the base %s",
+  async (base) => {
+    const repo = createRepo({ ...MINIMAL, adapter: "a" });
+    writeConfig(repo, { ...MINIMAL, adapter: "b" });
+    const own = source();
+    const adapters = [adapter("b", source()), adapter("a", own)];
+
+    const context = await contextOf(repo, adapters, base);
+
+    expect(context.dependencies).toBe(own);
+  },
+);
+
+test("the source is the one the tip of the base declares, not the fork point", async () => {
+  const repo = createRepo({ ...MINIMAL, adapter: "b" });
+  repo.git("switch", "--quiet", "main");
+  writeConfig(repo, { ...MINIMAL, adapter: "a" });
+  repo.commit("Change the adapter");
+  repo.git("switch", "--quiet", "work");
+  const own = source();
+
+  const context = await contextOf(repo, [
+    adapter("b", source()),
+    adapter("a", own),
+  ]);
+
+  expect(context.dependencies).toBe(own);
+});
+
+test("without a configuration in the base, the source is the one the disk declares", async () => {
+  const repo = createRepo();
+  writeConfig(repo, { ...MINIMAL, adapter: "a" });
+  const own = source();
+
+  const context = await contextOf(repo, [
+    adapter("b", source()),
+    adapter("a", own),
+  ]);
+
+  expect(context.dependencies).toBe(own);
 });

@@ -1,4 +1,5 @@
 import type { Config } from "../config/index.js";
+import type { DependencySource } from "../extensions/index.js";
 import type { Base, Change } from "../git/index.js";
 
 export type Level = 0 | 1 | 2 | 3;
@@ -47,6 +48,8 @@ export interface CheckContext {
   base: Base;
   config: Config;
   change: Change;
+  /** From the adapter the repository declares, when it brings one. */
+  dependencies?: DependencySource;
 }
 
 export interface Check {

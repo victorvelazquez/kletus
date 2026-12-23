@@ -13,9 +13,42 @@ export interface AdapterDefaults {
   markers?: Partial<Record<MarkerKind, string[]>>;
 }
 
+/** A package that a manifest or a lockfile asks for. */
+export interface Dependency {
+  name: string;
+  /** What the file writes for it: a version, a range or anything else. */
+  spec: string;
+  /** The exact version that installs; null when the file does not tell. */
+  version: string | null;
+  /** True for code of the repository or of the disk: it is never looked up. */
+  local: boolean;
+}
+
+/** What the registry says about a dependency. */
+export interface DependencyFacts {
+  /** False when the registry has no such package, or no such version. */
+  found: boolean;
+  /** When that version was published, in ISO 8601; null without a version. */
+  published: string | null;
+  /** One short text for each known vulnerability of that version. */
+  vulnerabilities: string[];
+}
+
+export interface DependencySource {
+  /** The dependencies a file declares; null when the adapter does not read it. */
+  declared(path: string, text: string): Dependency[] | null;
+  /** One answer for each dependency, in the same order. */
+  lookup(
+    dependencies: readonly Dependency[],
+    signal: AbortSignal,
+  ): Promise<DependencyFacts[]>;
+}
+
 export interface Adapter {
   name: string;
   defaults(read: ReadFile): AdapterDefaults;
+  /** How to read the dependencies of a file and ask a registry about them. */
+  dependencies?: DependencySource;
 }
 
 export interface Profile {
