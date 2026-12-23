@@ -35,9 +35,10 @@ function byNameAndVersion(a: Dependency, b: Dependency): number {
 /**
  * What to ask: one dependency for each name and version. A name that some file
  * declares as local is code of the repository, and is not asked for. One without
- * a version takes those that the change adds for that name, such as the one a
- * lockfile gives to the range of a manifest; if there are none, those that the
- * files already had for that same range.
+ * a version takes those that the change adds for that name and that same spec,
+ * such as the one a lockfile gives to the range of a manifest; if there are
+ * none, those that the files already had for them. The version of another spec
+ * says nothing: a URL and a version are two packages.
  */
 function questions(
   added: readonly Added[],
@@ -51,7 +52,7 @@ function questions(
     if (version === null) {
       const known = added.some(
         ({ dependency: other }) =>
-          other.name === name && other.version !== null,
+          other.name === name && other.spec === spec && other.version !== null,
       );
       // The versions that the change adds are asked for on their own.
       if (known) continue;
