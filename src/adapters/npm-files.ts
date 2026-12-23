@@ -3,6 +3,7 @@
 // text comes from the change, so whoever is judged writes it: a file that should
 // be readable and is broken throws, and never counts as one without dependencies.
 
+import { hash } from "node:crypto";
 import { posix } from "node:path";
 import { isScalar, parseAllDocuments, visit } from "yaml";
 import type { Dependency, ReadFile } from "../core/extensions/index.js";
@@ -35,6 +36,39 @@ const REGISTRY = "https://registry.npmjs.org";
  * ignore the case, and take the long s, U+017F, as the common one: `u` does too.
  */
 const INSTALLED = /(?:^|[/\\:])node_modules(?:[/\\]|$)/iu;
+
+const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
+
+/** The name that pnpm gives to a folder; pnpm 9 leaves "#" as it is. */
+function folderOf(key: string, special: RegExp): string {
+  const name = key.replace(special, "+");
+  return name.includes("(")
+    ? name.replace(/\)$/, "").replace(/\)\(|[()]/g, "_")
+    : name;
+}
+
+/**
+ * What pnpm 10 and pnpm 9 put at the end of the name of a folder, after a "_",
+ * when they shorten it.
+ */
+function hashesOf(key: string): string[] {
+  const md5 = hash("md5", folderOf(key, /[\\/:*?"<>|]/g), "buffer");
+  const bits = [...md5].map((byte) => byte.toString(2).padStart(8, "0"));
+  const digits = bits.join("").match(/.{1,5}/g) ?? [];
+  return [
+    hash("sha256", folderOf(key, /[\\/:*?"<>|#]/g)).slice(0, 32),
+    digits.map((five) => BASE32[parseInt(five.padEnd(5, "0"), 2)]).join(""),
+  ];
+}
+
+/** A name that is one folder, or one inside a scope. */
+const ONE_FOLDER = /^(?:@[^/\\]+\/)?[^./\\][^/\\]*$/;
+
+/** Some disks take two texts that differ in case or in accents as one name. */
+function onDisk(text: string): string {
+  // Both: the capital of "\u00df" has two letters only from the small one.
+  return text.normalize("NFC").toLowerCase().toUpperCase();
+}
 
 const EXACT_VERSION =
   /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -378,10 +412,10 @@ function pnpmOrigin(
     entries.some((entry) => entry[field] !== undefined);
   if (version.startsWith("link:")) return "disk";
   if (resolution === null || says("id")) return "elsewhere";
-  const { type, tarball } = resolution;
+  const { type, tarball, directory } = resolution;
   if (version.startsWith("file:")) {
-    const file = typeof tarball === "string" && tarball.startsWith("file:");
-    return type === "directory" || (type === undefined && file)
+    return (type === "directory" && `file:${String(directory)}` === version) ||
+      (type === undefined && tarball === version)
       ? "disk"
       : "elsewhere";
   }
@@ -427,6 +461,60 @@ function pnpmDependency(
 }
 
 /**
+ * What a package asks for is in `snapshots`. pnpm obeys it in `packages` too, and
+ * without `snapshots` pnpm 9 reads the keys of `packages` in another way.
+ */
+function checkPackages(path: string, { packages, snapshots }: Fields): void {
+  if (!isObject(packages)) return;
+  const asks = Object.keys(packages).some((key) => {
+    const entry = entryOf(packages, key);
+    return "dependencies" in entry || "optionalDependencies" in entry;
+  });
+  if (asks || !isObject(snapshots)) {
+    throw new Error(
+      `${path}: packages and snapshots are not as pnpm writes them`,
+    );
+  }
+}
+
+/**
+ * pnpm gives each key of `snapshots` a folder, and two keys can have the same one:
+ * the last wins. It changes some characters of the key, and shortens a long one
+ * with a hash. What a package asks for goes next to it, by its name.
+ */
+function checkSnapshots(path: string, snapshots: unknown): void {
+  const seen = new Set<string>();
+  const keys = Object.keys(isObject(snapshots) ? snapshots : {});
+  const hashes = new Set(keys.flatMap(hashesOf));
+  for (const key of keys) {
+    const plain = folderOf(key, /[\\/:*?"<>|#]/g);
+    // pnpm adds a hash to a name with capitals: only the same one is the same.
+    const folder = plain === plain.toLowerCase() ? onDisk(plain) : plain;
+    const end = folder.slice(folder.lastIndexOf("_") + 1);
+    if (seen.has(folder) || hashes.has(end.toLowerCase())) {
+      throw new Error(`${path}: two packages can have the same folder`);
+    }
+    seen.add(folder);
+    // What a package asks for goes next to it: it cannot take its place.
+    const name = key.slice(0, key.indexOf("@", 1));
+    const { dependencies, optionalDependencies } = entryOf(snapshots, key);
+    const asked = [dependencies, optionalDependencies].flatMap((list) =>
+      isObject(list) ? Object.keys(list) : [],
+    );
+    if (
+      !ONE_FOLDER.test(name) ||
+      asked.some(
+        (other) =>
+          !ONE_FOLDER.test(other) ||
+          (other !== name && onDisk(other) === onDisk(name)),
+      )
+    ) {
+      throw new Error(`${path}: two packages can have the same folder`);
+    }
+  }
+}
+
+/**
  * pnpm 11 and later can put two documents in the file: the first has pnpm itself
  * and the packages that configure it, and the second, what the repository
  * installs. All of them are read in the same way, so that nothing is in a place
@@ -441,14 +529,23 @@ function readPnpmLockfile(path: string, text: string): Dependency[] {
     if (!isObject(importers)) {
       throw new Error(`${path}: importers is not an object`);
     }
+    checkPackages(path, document);
+    checkSnapshots(path, document.snapshots);
     return Object.values(importers).flatMap((folder) => {
       if (folder === null) return [];
       if (!isObject(folder)) {
         throw new Error(`${path}: a folder of importers is not an object`);
       }
-      return entries(path, folder, PNPM_SECTIONS, (name, entry) =>
-        pnpmDependency(document, name, entry),
-      );
+      return entries(path, folder, PNPM_SECTIONS, (name, entry) => {
+        const result = pnpmDependency(document, name, entry);
+        if (
+          result?.local &&
+          INSTALLED.test(String((entry as Fields).version))
+        ) {
+          throw new Error(`${path}: a link points to an installed package`);
+        }
+        return result;
+      });
     });
   });
 }
