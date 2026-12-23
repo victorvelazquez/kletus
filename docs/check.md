@@ -2,8 +2,9 @@
 
 `kletus check` judges the change you are working on before you push it. It
 compares what is on disk with the base branch, runs the fast checks and
-prints what it found. It does not fetch anything from the network, and it
-does not change your files, your commits or what you have staged.
+prints what it found. It does not change your files, your commits or what
+you have staged. Only C10 uses the network, and only when the change adds
+or changes a dependency.
 
 This is a first version. It runs the checks this document describes. The
 fast checks that are missing arrive with the rest of milestone 1 of the
@@ -281,6 +282,80 @@ count.
 C09 runs at levels 1 to 3. A change that only touches documentation is
 level 0, unless one of its files raises a signal, and C09 does not run on a
 level 0 change.
+
+## C10, new dependencies
+
+C10 looks at the dependencies a change adds to a file of
+`paths.manifests` or of `paths.lockfiles`: a package, a range or a version
+that the file did not have, or something else that a lockfile fixes, such
+as a commit. It asks the registry about each one.
+
+| Rule                    | What it found                                                       |
+| ----------------------- | ------------------------------------------------------------------- |
+| `dependency-not-found`  | The registry has no such package, or no such version of it          |
+| `dependency-too-new`    | The version was published less than `limits.dependencyAge` days ago |
+| `dependency-vulnerable` | The version has a known vulnerability                               |
+
+C10 is the only check that uses the network. With the `typescript` adapter
+it reads `package.json`, `package-lock.json`, `npm-shrinkwrap.json` and
+`pnpm-lock.yaml`, and it sends the name and the version of each new
+dependency to `registry.npmjs.org`, and nothing else. It looks only at the
+dependencies a package of the repository asks for itself, not at the ones
+those bring with them, and `peerDependencies` are not checked. A
+dependency that points to a folder or a file of the disk is not checked
+either, nor is what a `package.json` asks for with a name that a lockfile
+of the change takes from the disk, such as another package of the
+repository.
+
+In a repository with pnpm, C10 also looks at pnpm itself and at the
+packages of `configDependencies`, when `pnpm-lock.yaml` has them. It does
+not read them from `package.json` or from `pnpm-workspace.yaml`, so what
+the lockfile does not have is not checked: pnpm 10 writes neither of them
+there, and pnpm 11 may leave itself out.
+
+C10 does not pass when it cannot look. When the registry does not answer,
+the check ends in an error. When no file of the change tells which version
+would be installed, as with a range and no lockfile, it is not covered,
+or it is reported as not found if the registry does not have its name.
+The same happens with a dependency that comes from a URL or a Git address,
+under another name, or from a server that is not `registry.npmjs.org`, such
+as a mirror, both when a change adds it and when only the lockfile changes
+what it installs. With pnpm, it also happens when
+`overrides` changes what `package.json` asks for: the lockfile then has
+what the override asks for, and C10 does not match the two. A range, or a
+catalog, takes the version that any lockfile of the change gives to it,
+even one of another folder.
+
+With an adapter that does not read dependencies, C10 is not covered as
+soon as a change adds or modifies a file of `paths.manifests` or of
+`paths.lockfiles`. A package that lives in a private registry is reported
+as not found.
+
+C10 does not see everything. It does not compare the hash of a package in
+a lockfile with the one in the registry: npm installs another package when
+it has one with that hash in its cache. It does not read `.npmrc`, which
+can send every download to another server. On a disk that ignores the case
+of a name, as in macOS, npm 10 and 11 also obey a file such as
+`NPM-Shrinkwrap.json`, and C10 does not read it. There, with npm 10, two
+folders of a lockfile that differ only in case are one, and C10 reads them
+as two. A catalog that changes in `pnpm-workspace.yaml` is seen only when
+`pnpm-lock.yaml` changes too. It does not compare the patches that pnpm
+applies to a package.
+
+A lockfile where one package could take the place of another ends in an
+error: one with two keys for the same folder, with a link to a package
+inside `node_modules`, or with a part that npm or pnpm would have written
+in another way. In a healthy repository this happens only when
+`package.json` asks for a folder that is inside `node_modules`, or, with
+pnpm, when the name of a package of the disk differs only in case from one
+that it asks for. For each folder of an npm lockfile, C10 also reads its
+`package.json`, so it notices a dependency that the lockfile leaves out of
+its own list.
+
+C10 also reads each file as it was before the change. When that version is
+broken, or in a format C10 does not read, such as a `package-lock.json` of
+version 1, the check ends in an error, even when the change is the one
+that repairs it. C10 runs at levels 1 to 3.
 
 ## C26, the commit message
 
