@@ -26,7 +26,7 @@ export interface Config {
   branches: { production: string; staging: string | null };
   commands: Record<CommandName, string[] | null>;
   paths: Record<PathGroup, string[]>;
-  limits: { changedLines: number };
+  limits: { changedLines: number; dependencyAge: number };
   risk: { level2: string[]; level3: string[] };
   /** The identifiers of the checks that do not apply to the repository. */
   checks: { notApplicable: string[] };
@@ -136,14 +136,16 @@ const PATTERNS: KeySpec = {
   },
 };
 
-const CHANGED_LINES: KeySpec = {
-  required: false,
-  fallback: () => 600,
-  problems: (value) =>
-    typeof value === "number" && Number.isSafeInteger(value) && value > 0
-      ? []
-      : ["must be an integer greater than zero"],
-};
+function limit(fallback: number): KeySpec {
+  return {
+    required: false,
+    fallback: () => fallback,
+    problems: (value) =>
+      typeof value === "number" && Number.isSafeInteger(value) && value > 0
+        ? []
+        : ["must be an integer greater than zero"],
+  };
+}
 
 // Whether a check with that identifier exists is not looked at: a
 // configuration written for a version with more checks is still valid.
@@ -212,7 +214,7 @@ const SCHEMA: Record<string, Record<string, KeySpec>> = {
     toolConfig: PATTERNS,
     snapshots: PATTERNS,
   },
-  limits: { changedLines: CHANGED_LINES },
+  limits: { changedLines: limit(600), dependencyAge: limit(7) },
   risk: { level2: PATTERNS, level3: PATTERNS },
   checks: { notApplicable: CHECK_IDS },
   markers: {

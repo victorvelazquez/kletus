@@ -273,7 +273,7 @@ test("the rest of the configuration does not change", () => {
 
   expect(result).not.toBe(declared);
   expect(result.branches).toEqual({ production: "main", staging: "develop" });
-  expect(result.limits).toEqual({ changedLines: 100 });
+  expect(result.limits).toEqual({ changedLines: 100, dependencyAge: 7 });
   expect(result.adapter).toBe("fake");
   expect(result.profiles).toEqual({ "apps/api": ["vault"] });
   expect(result.checks).toEqual({ notApplicable: ["C05"] });

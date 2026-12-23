@@ -3,6 +3,9 @@ export { NO_EXTENSIONS } from "./contract.js";
 export type {
   Adapter,
   AdapterDefaults,
+  Dependency,
+  DependencyFacts,
+  DependencySource,
   Extensions,
   Profile,
   ReadFile,

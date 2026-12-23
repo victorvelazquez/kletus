@@ -66,6 +66,12 @@ test.each([
   ["limits.changedLines", '{ "changedLines": "600" }', INTEGER],
   ["limits.changedLines", '{ "changedLines": 1e21 }', INTEGER],
   ["limits.changedLines", '{ "changedLines": null }', INTEGER],
+  ["limits.dependencyAge", '{ "dependencyAge": 0 }', INTEGER],
+  ["limits.dependencyAge", '{ "dependencyAge": -1 }', INTEGER],
+  ["limits.dependencyAge", '{ "dependencyAge": 1.5 }', INTEGER],
+  ["limits.dependencyAge", '{ "dependencyAge": "7" }', INTEGER],
+  ["limits.dependencyAge", '{ "dependencyAge": 1e21 }', INTEGER],
+  ["limits.dependencyAge", '{ "dependencyAge": null }', INTEGER],
   ["commands.lint", '{ "lint": "npm run lint" }', COMMAND],
   ["commands.lint", '{ "lint": [] }', COMMAND],
   ["commands.lint", '{ "lint": null }', COMMAND],
@@ -235,6 +241,7 @@ test("the list of keys is the one of the schema", () => {
     "paths.toolConfig",
     "paths.snapshots",
     "limits.changedLines",
+    "limits.dependencyAge",
     "risk.level2",
     "risk.level3",
     "checks.notApplicable",
@@ -304,7 +311,7 @@ const MINIMAL_CONFIG = {
     toolConfig: [],
     snapshots: [],
   },
-  limits: { changedLines: 600 },
+  limits: { changedLines: 600, dependencyAge: 7 },
   risk: { level2: [], level3: [] },
   checks: { notApplicable: [] },
   markers: {
@@ -409,6 +416,37 @@ test("the keys of the fast checks come out as declared", () => {
   });
 });
 
+test.each([
+  [{ changedLines: 100 }, { changedLines: 100, dependencyAge: 7 }],
+  [{ dependencyAge: 30 }, { changedLines: 600, dependencyAge: 30 }],
+  [{ dependencyAge: 1 }, { changedLines: 600, dependencyAge: 1 }],
+  [
+    { changedLines: 100, dependencyAge: 30 },
+    { changedLines: 100, dependencyAge: 30 },
+  ],
+])("each limit has its own default: %j", (limits, expected) => {
+  const value = { branches: { production: "main" }, limits };
+
+  expect(parseConfig(JSON.stringify(value))).toEqual({
+    ok: true,
+    config: { ...MINIMAL_CONFIG, limits: expected },
+  });
+});
+
+test("the two limits report their problems separately", () => {
+  expect(
+    problemsOf(
+      JSON.stringify({
+        branches: { production: "main" },
+        limits: { dependencyAge: 0, changedLines: 0 },
+      }),
+    ),
+  ).toEqual([
+    { key: "limits.changedLines", message: INTEGER },
+    { key: "limits.dependencyAge", message: INTEGER },
+  ]);
+});
+
 test("the complete example is valid", () => {
   const text = `{
   "branches": { "production": "main", "staging": "develop" },
@@ -451,7 +489,7 @@ test("the complete example is valid", () => {
         toolConfig: [],
         snapshots: [],
       },
-      limits: { changedLines: 600 },
+      limits: { changedLines: 600, dependencyAge: 7 },
       risk: { level2: [], level3: [] },
       checks: { notApplicable: [] },
       markers: {

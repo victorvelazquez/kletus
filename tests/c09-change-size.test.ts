@@ -22,7 +22,7 @@ function config(
   return {
     ...result.config,
     paths: { ...result.config.paths, ...paths },
-    limits: { changedLines },
+    limits: { ...result.config.limits, changedLines },
   };
 }
 

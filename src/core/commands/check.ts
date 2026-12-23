@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CHECKS, runChecks } from "../checks/index.js";
-import type { Check } from "../checks/index.js";
+import type { Check, CheckContext } from "../checks/index.js";
 import { CONFIG_FILE, parseConfig } from "../config/index.js";
 import type { Config, KnownNames } from "../config/index.js";
 import { applyExtensions, NO_EXTENSIONS } from "../extensions/index.js";
@@ -138,11 +138,14 @@ export async function judge(
     // The level decides which checks run. It comes from the same
     // configuration the checks get: a change cannot lower its own level.
     const risk = assessRisk(change, config);
-    const runs = await runChecks(
-      checks,
-      { root, base, config, change },
-      risk.level,
-    );
+    const context: CheckContext = { root, base, config, change };
+    // From the adapter of that configuration too: a change cannot choose who
+    // looks at its dependencies.
+    const dependencies = extensions.adapters.find(
+      (adapter) => adapter.name === declared.adapter,
+    )?.dependencies;
+    if (dependencies !== undefined) context.dependencies = dependencies;
+    const runs = await runChecks(checks, context, risk.level);
     return buildReport({
       base,
       config: source,

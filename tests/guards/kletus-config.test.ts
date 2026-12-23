@@ -84,7 +84,7 @@ test("the configuration of this repository is valid and is the expected one", ()
       toolConfig: [],
       snapshots: [],
     },
-    limits: { changedLines: 600 },
+    limits: { changedLines: 600, dependencyAge: 7 },
     risk: { level2: [], level3: PROTECTED.map(([pattern]) => pattern) },
     checks: { notApplicable: ["C03"] },
     markers: {
