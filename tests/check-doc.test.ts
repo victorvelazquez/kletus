@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
+import { CHECKS } from "../src/core/checks/index.js";
 import { CONFIG_KEYS } from "../src/core/config/index.js";
 import { EXIT, renderJson } from "../src/core/report/index.js";
 import {
@@ -54,6 +55,18 @@ test("the document gives every result its exit code", () => {
 
 test("the document lists the options of the command", () => {
   expect(documentedOptions(DOC)).toEqual(OPTIONS);
+});
+
+test("the document has a section for every check", () => {
+  const titles = DOC.split("\n").filter((line) => line.startsWith("## "));
+  const missing = CHECKS.map(({ id }) => id).filter(
+    (id) => !titles.some((title) => new RegExp(`\\b${id}\\b`, "u").test(title)),
+  );
+  expect(missing).toEqual([]);
+});
+
+test("the document does not call itself a first version", () => {
+  expect(DOC).not.toMatch(/first\s+version/iu);
 });
 
 test("the report the document shows is the one the code renders", () => {

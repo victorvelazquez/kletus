@@ -1,7 +1,15 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { afterEach, beforeAll, expect, test } from "vitest";
+import { ADAPTERS } from "../src/adapters/index.js";
 import { run } from "../src/cli.js";
+import { runCheck } from "../src/core/commands/check.js";
+import { renderJson } from "../src/core/report/index.js";
+import { PROFILES } from "../src/profiles/index.js";
+import {
+  createTypescriptRepo,
+  skipTypescriptTest,
+} from "./helpers/complete-repo.ts";
 import { OTHER_CHECKS } from "./helpers/config.ts";
 import {
   createFixtureRepo,
@@ -59,6 +67,31 @@ test("the built command prints the same text and ends with the same code as run"
     stderr: built.stderr,
   }).toEqual(expected);
 });
+
+test(
+  "the built command prints the report of runCheck, with every check and the real tools",
+  { timeout: 150_000 },
+  async () => {
+    const repo = createTypescriptRepo();
+    skipTypescriptTest(repo);
+
+    const built = spawnSync(
+      process.execPath,
+      [join(projectRoot, "dist", "cli.js"), "check", "--json"],
+      { cwd: repo.dir, encoding: "utf8" },
+    );
+    const report = await runCheck({
+      cwd: repo.dir,
+      base: null,
+      extensions: { adapters: ADAPTERS, profiles: PROFILES },
+    });
+
+    expect(report.checks).toHaveLength(12);
+    expect(built.stdout).toBe(renderJson(report));
+    expect(built.stderr).toBe("");
+    expect(built.status).toBe(1);
+  },
+);
 
 test("the built risk command prints the same text and ends with the same code as run", async () => {
   const repo = createFixtureRepo("repo-ts");

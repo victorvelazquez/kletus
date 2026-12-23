@@ -6,9 +6,8 @@ prints what it found. It does not change your files, your commits or what
 you have staged. Only C10 uses the network, and only when the change adds
 or changes a dependency.
 
-This is a first version. It runs the checks this document describes. The
-fast checks that are missing arrive with the rest of milestone 1 of the
-[roadmap](roadmap.md).
+It runs the fast checks of milestone 1 of the [roadmap](roadmap.md): C01
+to C10, C26 and C27. Each one has a section below.
 
 ## Usage
 
