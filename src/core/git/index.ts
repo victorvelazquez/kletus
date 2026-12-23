@@ -6,4 +6,4 @@ export type { AddedLine, Change, FileChange } from "./diff.js";
 export { GitError, runGit, tryGit } from "./git.js";
 export { currentBranch, readCommits } from "./head.js";
 export type { Commit } from "./head.js";
-export { listFilesAt, readFileAt } from "./show.js";
+export { listFilesAt, readFileAt, readWorktreeFile } from "./show.js";

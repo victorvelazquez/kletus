@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { findCommit } from "./base.js";
 import { decodeStrict, GitError, runGit } from "./git.js";
 
@@ -61,4 +63,18 @@ export function listFilesAt(root: string, commit: string): string[] {
     ]),
   );
   return listing.split("\0").slice(0, -1);
+}
+
+/** The text of a file on disk, or null when there is none. */
+export function readWorktreeFile(root: string, path: string): string | null {
+  try {
+    return readFileSync(join(root, path), "utf8");
+  } catch (error) {
+    // Only a missing file is "none": anything else, such as a folder with
+    // that name, is not something to fall back from.
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
 }

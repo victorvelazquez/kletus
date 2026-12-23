@@ -6,8 +6,8 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Dependency } from "../extensions/index.js";
-import { groupsOf, readFileAt } from "../git/index.js";
+import type { Dependency, ReadFile } from "../extensions/index.js";
+import { groupsOf, readFileAt, readWorktreeFile } from "../git/index.js";
 import type { Check, CheckFinding, CheckOutcome } from "./contract.js";
 import { printable } from "./printable.js";
 
@@ -106,19 +106,24 @@ export function createNewDependencies(
         };
       }
 
+      // As the branch found it: what the base changed later is not the change.
+      const readBefore: ReadFile = (path) =>
+        readFileAt(root, base.mergeBase, path);
+      const readToday: ReadFile = (path) => readWorktreeFile(root, path);
       const added: Added[] = [];
       const current: Dependency[] = [];
       for (const { path, oldPath } of files) {
         const today = source.declared(
           path,
           readFileSync(join(root, path), "utf8"),
+          readToday,
         );
         if (today === null) continue;
         current.push(...today);
-        // As the branch found it: what the base changed later is not the change.
         const old = oldPath ?? path;
-        const text = readFileAt(root, base.mergeBase, old);
-        const before = text === null ? [] : (source.declared(old, text) ?? []);
+        const text = readBefore(old);
+        const before =
+          text === null ? [] : (source.declared(old, text, readBefore) ?? []);
         for (const dependency of today) {
           if (!before.some((had) => isSame(had, dependency))) {
             added.push({ path, dependency });

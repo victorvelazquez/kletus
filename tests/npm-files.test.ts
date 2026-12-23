@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { declaredDependencies } from "../src/adapters/npm-files.js";
+import { declaredDependencies as declaredWith } from "../src/adapters/npm-files.js";
 import type { Dependency } from "../src/core/extensions/index.js";
 
 const LOCKFILE = "package-lock.json";
@@ -41,6 +41,17 @@ function dependency(
 /** A dependency without a version, for which a lockfile fixes these values. */
 function fixed(name: string, spec: string, ...values: unknown[]): Dependency {
   return { ...dependency(name, spec, null), locked: JSON.stringify(values) };
+}
+
+/** What a file declares, in a repository with these other files. */
+function declaredDependencies(
+  path: string,
+  text: string,
+  files: Record<string, unknown> = {},
+): Dependency[] | null {
+  return declaredWith(path, text, (other) =>
+    Object.hasOwn(files, other) ? JSON.stringify(files[other]) : null,
+  );
 }
 
 function manifest(content: unknown, path = "package.json"): unknown {
@@ -306,6 +317,9 @@ test.each([2, 3])("a lockfile of version %i gives what installs", (version) => {
   ]);
 });
 
+const X = { x: "*" };
+const ALL = ["3.0.0", "2.0.0", "1.0.0"];
+
 test("the version comes from the nearest folder", () => {
   const x = { dependencies: { x: "*" } };
   expect(
@@ -314,6 +328,7 @@ test("the version comes from the nearest folder", () => {
       "apps/api": x,
       "apps/web": x,
       "libs/ui": x,
+      apps: {},
       "apps/api/node_modules/x": { version: "2.0.0" },
       "apps/node_modules/x": { version: "3.0.0" },
       "node_modules/x": { version: "1.0.0" },
@@ -324,6 +339,94 @@ test("the version comes from the nearest folder", () => {
     ),
   );
 });
+
+test("an entry inside a folder that the lockfile does not have is ignored", () => {
+  expect(
+    lockfile({
+      "apps/api": { dependencies: { x: "*" } },
+      "apps/node_modules/x": { version: "3.0.0" },
+      "constructor/api": { dependencies: { x: "*" } },
+      "constructor/node_modules/x": { version: "3.0.0" },
+      "node_modules/x": { version: "1.0.0" },
+    }),
+  ).toEqual([dependency("x", "*", "1.0.0"), dependency("x", "*", "1.0.0")]);
+});
+
+test.each<[string, object, object, object, string[]]>([
+  ["nothing", { dependencies: X }, {}, {}, ["3.0.0"]],
+  [
+    "the entry",
+    { dependencies: X },
+    {},
+    { optional: true },
+    ["3.0.0", "2.0.0"],
+  ],
+  ["its list", { optionalDependencies: X }, {}, {}, ALL],
+  [
+    "a mark of development",
+    { dependencies: X },
+    {},
+    { dev: true },
+    ["3.0.0", "2.0.0"],
+  ],
+  [
+    "a mark of a peer",
+    { devDependencies: X },
+    {},
+    { peer: true },
+    ["3.0.0", "2.0.0"],
+  ],
+  [
+    "a mark of both",
+    { dependencies: X },
+    {},
+    { devOptional: true },
+    ["3.0.0", "2.0.0"],
+  ],
+  [
+    "a mark that is not true",
+    { dependencies: X },
+    {},
+    { optional: 1 },
+    ["3.0.0", "2.0.0"],
+  ],
+  [
+    "a mark that one list denies",
+    { devDependencies: X },
+    { dependencies: X },
+    { dev: true },
+    ["3.0.0", "2.0.0"],
+  ],
+  [
+    "a mark in the other list",
+    { dependencies: X },
+    { devDependencies: X },
+    { dev: true },
+    ["3.0.0", "2.0.0"],
+  ],
+  [
+    "no false mark",
+    { devDependencies: X },
+    {},
+    { dev: true, devOptional: true },
+    ["3.0.0"],
+  ],
+  ["package.json", { dependencies: X }, { optionalDependencies: X }, {}, ALL],
+])(
+  "one that npm can leave out gives the ones above too: %s says so",
+  (_name, list, manifest, entry, versions) => {
+    const packages = {
+      "apps/api": list,
+      apps: {},
+      "apps/api/node_modules/x": { version: "3.0.0", ...entry },
+      "apps/node_modules/x": { version: "2.0.0" },
+      "node_modules/x": { version: "1.0.0" },
+    };
+    expect(beside({ "apps/api/package.json": manifest }, packages)).toEqual(
+      versions.map((version) => dependency("x", "*", version)),
+    );
+  },
+);
 
 test("a package of the workspace is local", () => {
   expect(
@@ -384,8 +487,14 @@ test("a folder with a name like node_modules counts", () => {
     lockfile({
       node_modules_old: { dependencies: { z: "*" } },
       "node_modules_old/node_modules/z": { version: "1.0.0" },
+      "old_node_modules/a": { dependencies: { y: "1.0.0" } },
+      "Node_Modules/b": { dependencies: { w: "1.0.0" } },
     }),
-  ).toEqual([dependency("z", "*", "1.0.0")]);
+  ).toEqual([
+    dependency("z", "*", "1.0.0"),
+    dependency("y", "1.0.0", null),
+    dependency("w", "1.0.0", null),
+  ]);
 });
 
 test("a package installed inside a folder is not a folder", () => {
@@ -424,6 +533,175 @@ test("a name of the prototype of an object is one more name", () => {
     dependency("constructor", "*", null),
   ]);
 });
+
+/** What a lockfile gives in a repository with these other files. */
+function beside(
+  files: Record<string, unknown>,
+  packages: unknown,
+  path = LOCKFILE,
+): unknown {
+  const text = JSON.stringify({ lockfileVersion: 3, packages });
+  return declaredDependencies(path, text, files);
+}
+
+const ASKS = { dependencies: { a: "^1.0.0" } };
+const ODD_A = { version: "1.0.0", resolved: "https://e.test/b.tgz" };
+const FIXED_A = fixed(
+  "a",
+  "^1.0.0",
+  null,
+  "1.0.0",
+  "https://e.test/b.tgz",
+  null,
+);
+
+test.each<[string, string, Record<string, unknown>, unknown]>([
+  ["the root without a list", LOCKFILE, { "package.json": ASKS }, { "": {} }],
+  ["no root", LOCKFILE, { "package.json": ASKS }, {}],
+  ["a root that is null", LOCKFILE, { "package.json": ASKS }, { "": null }],
+  ["a folder", LOCKFILE, { "apps/x/package.json": ASKS }, { "apps/x": {} }],
+  [
+    "a lockfile in a folder",
+    `web/${LOCKFILE}`,
+    { "web/package.json": ASKS },
+    {},
+  ],
+  [
+    "a folder above that of the lockfile",
+    `web/${LOCKFILE}`,
+    { "lib/package.json": ASKS },
+    { "../lib": {} },
+  ],
+  ["npm-shrinkwrap.json", "npm-shrinkwrap.json", { "package.json": ASKS }, {}],
+])(
+  "what a list leaves out comes from package.json: %s",
+  (_name, path, files, packages) => {
+    const all = { ...(packages as object), "node_modules/a": ODD_A };
+    expect(beside(files, all, path)).toEqual([FIXED_A]);
+  },
+);
+
+test("a dependency is repeated only when the two files ask for something else", () => {
+  const files = {
+    "package.json": {
+      dependencies: { a: "^1.0.0", b: "2.0.0", d: "^1.0.0" },
+      peerDependencies: { c: "1.0.0" },
+      optionalDependencies: { a: "^1.0.0" },
+    },
+  };
+  const root = { dependencies: { a: "^1.0.0", b: "1.0.0" } };
+  const packages = { "": root, "node_modules/a": { version: "1.2.0" } };
+  expect(beside(files, packages)).toEqual([
+    dependency("a", "^1.0.0", "1.2.0"),
+    dependency("b", "1.0.0", null),
+    dependency("b", "2.0.0", null),
+    dependency("d", "^1.0.0", null),
+  ]);
+});
+
+test("a package.json out of the repository is not read", () => {
+  const files = { "../lib/package.json": ASKS, "../package.json": ASKS };
+  expect(beside(files, { "../lib": {}, "..": {} })).toEqual([]);
+});
+
+test.each([
+  [[], "is not an object"],
+  [{ dependencies: [] }, "dependencies is not a list of dependencies"],
+])("it is an error when a package.json beside is %j", (content, message) => {
+  expect(() => beside({ "x/package.json": content }, { x: {} })).toThrow(
+    new Error(`x/package.json: ${message}`),
+  );
+});
+
+test("it is an error when a package.json beside cannot be read", () => {
+  const text = JSON.stringify({ lockfileVersion: 3, packages: {} });
+  const read = () => {
+    throw new Error("no access");
+  };
+  expect(() => declaredWith(LOCKFILE, text, read)).toThrow("no access");
+});
+
+test("a byte order mark at the start is not part of the JSON", () => {
+  const text = `\uFEFF${JSON.stringify(ASKS)}`;
+  const a = dependency("a", "^1.0.0", null);
+  expect(declaredDependencies("package.json", text)).toEqual([a]);
+});
+
+const BAD_KEY = "a folder of packages is not as npm writes it";
+const BAD_LINK = "a link points to an installed package";
+
+test.each([
+  ["./node_modules/a", LOCKFILE],
+  ["node_modules/a/", LOCKFILE],
+  ["node_modules//a", LOCKFILE],
+  ["node_modules/b/../a", LOCKFILE],
+  ["/repo/node_modules/a", LOCKFILE],
+  ["./", LOCKFILE],
+  [".", LOCKFILE],
+  ["../repo/node_modules/a", LOCKFILE],
+  ["../x/../lib", LOCKFILE],
+  ["../repo/Node_Modules/a", LOCKFILE],
+  ["../web/node_modules/a", `web/${LOCKFILE}`],
+  ["../../repo/web/node_modules/a", `web/${LOCKFILE}`],
+])("the key %s of %s is not one that npm writes", (key, path) => {
+  const packages = { "": ASKS, "node_modules/a": { version: "1.0.0" } };
+  expect(() => beside({}, { ...packages, [key]: ODD_A }, path)).toThrow(
+    new Error(`${path}: ${BAD_KEY}`),
+  );
+});
+
+test("a folder with a name that starts with two dots is of the repository", () => {
+  expect(lockfile({ "": {}, "..x/node_modules/b": {} })).toEqual([]);
+});
+
+test("the keys that npm writes for other folders are read", () => {
+  const packages = {
+    "": ASKS,
+    "../lib": {},
+    "../lib/node_modules/b": { version: "1.0.0" },
+    "../../out": {},
+    "node_modules/a": { version: "1.0.0" },
+    "node_modules/a/node_modules/@s/b": { version: "1.0.0" },
+  };
+  expect(beside({}, packages, `web/${LOCKFILE}`)).toEqual([
+    dependency("a", "^1.0.0", "1.0.0"),
+  ]);
+});
+
+test.each<[unknown, unknown]>([
+  [true, "node_modules/z"],
+  [true, "apps/x/node_modules/z"],
+  [true, "apps/../node_modules/z"],
+  [true, "Node_Modules/z"],
+  [true, "node_module\u017f/z"],
+  [true, "node_modules"],
+  [true, "node_modules\\z"],
+  [true, "libs\\z\\node_modules\\z"],
+  [true, "file:node_modules/z"],
+  [true, ["node_modules/z"]],
+  [1, "node_modules/z"],
+])("a link %j to %j is not one that npm writes", (link, resolved) => {
+  const packages = { "": ASKS, "node_modules/a": { link, resolved } };
+  expect(() => lockfile(packages)).toThrow(
+    new Error(`${LOCKFILE}: ${BAD_LINK}`),
+  );
+});
+
+test("an address with node_modules is not a link", () => {
+  const resolved = "https://e.test/node_modules/b.tgz";
+  const packages = { "": ASKS, "node_modules/a": { resolved } };
+  expect(lockfile(packages)).toEqual([
+    fixed("a", "^1.0.0", null, null, resolved, null),
+  ]);
+});
+
+test.each(["old_node_modules/z", "node_modules_old/z"])(
+  "a link to %s is local",
+  (resolved) => {
+    const packages = { "": ASKS, "node_modules/a": { link: true, resolved } };
+    expect(lockfile(packages)).toEqual([dependency("a", "^1.0.0", null, true)]);
+  },
+);
 
 const PNPM = "pnpm-lock.yaml";
 

@@ -3,8 +3,9 @@
 // text comes from the change, so whoever is judged writes it: a file that should
 // be readable and is broken throws, and never counts as one without dependencies.
 
+import { posix } from "node:path";
 import { isScalar, parseAllDocuments, visit } from "yaml";
-import type { Dependency } from "../core/extensions/index.js";
+import type { Dependency, ReadFile } from "../core/extensions/index.js";
 
 type Fields = Record<string, unknown>;
 
@@ -28,6 +29,12 @@ const OWN_NAME = /^(?:@[^/@]+\/)?[^/@]+@(?=file:)/;
 
 /** The only registry whose packages count as known by name and version. */
 const REGISTRY = "https://registry.npmjs.org";
+
+/**
+ * A path that goes through what gets installed. npm takes "\" as "/". Some disks
+ * ignore the case, and take the long s, U+017F, as the common one: `u` does too.
+ */
+const INSTALLED = /(?:^|[/\\:])node_modules(?:[/\\]|$)/iu;
 
 const EXACT_VERSION =
   /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -55,7 +62,8 @@ function parseObjects(
 }
 
 function parseJson(path: string, text: string): Fields {
-  const read = () => [JSON.parse(text) as unknown];
+  // npm reads a file that starts with a byte order mark.
+  const read = () => [JSON.parse(text.replace(/^\uFEFF/, "")) as unknown];
   return parseObjects(path, "JSON", read)[0] as Fields;
 }
 
@@ -175,17 +183,35 @@ function dependency(
   };
 }
 
-/** The entry of the package that a folder gets: the one of the nearest folder. */
-function installed(packages: Fields, folder: string, name: string): Fields {
+/**
+ * The entries of the package that a folder gets: the one of the nearest folder
+ * and, when npm can leave that one out, the ones above. npm ignores an entry
+ * inside a folder that the lockfile does not have.
+ */
+function installed(
+  packages: Fields,
+  folder: string,
+  name: string,
+  sections: ReadonlySet<string>,
+): Fields[] {
   const parts = folder === "" ? [] : folder.split("/");
+  const found: Fields[] = [];
   for (let depth = parts.length; depth >= 0; depth -= 1) {
-    const key = [...parts.slice(0, depth), "node_modules", name].join("/");
-    if (Object.hasOwn(packages, key)) {
-      const entry = packages[key];
-      return isObject(entry) ? entry : {};
-    }
+    const above = parts.slice(0, depth);
+    const key = [...above, "node_modules", name].join("/");
+    const isThere = depth === 0 || Object.hasOwn(packages, above.join("/"));
+    if (!isThere || !Object.hasOwn(packages, key)) continue;
+    const entry = isObject(packages[key]) ? packages[key] : {};
+    found.push(entry);
+    const { optional, peer, dev, devOptional } = entry;
+    // A mark of development that no list gives to it is not to be believed.
+    const canGo =
+      optional ||
+      peer ||
+      ((dev || devOptional) && sections.has("dependencies"));
+    if (!canGo && !sections.has("optionalDependencies")) break;
   }
-  return {};
+  return found.length === 0 ? [{}] : found;
 }
 
 function readManifest(path: string, text: string): Dependency[] {
@@ -211,21 +237,84 @@ function npmOrigin([name, spec]: Wanted, entry: Fields): Origin {
     : "elsewhere";
 }
 
-function readLockfile(path: string, text: string): Dependency[] {
+/**
+ * npm takes a key of `packages` as a path, so two keys can be one folder, and the
+ * last one wins. It writes each one in its shortest form, none that is out of the
+ * repository and installed, and no link to what gets installed.
+ */
+function checkFolder(path: string, key: string, content: unknown): void {
+  const parent = posix.dirname(path);
+  const folder = posix.join(parent, key);
+  const isOutside = folder.startsWith("../");
+  const shortest = isOutside
+    ? posix.normalize(key)
+    : posix.relative(parent, folder);
+  if (key !== shortest || (isOutside && INSTALLED.test(key))) {
+    throw new Error(`${path}: a folder of packages is not as npm writes it`);
+  }
+  if (!isObject(content) || content.link === undefined) return;
+  if (INSTALLED.test(String(content.resolved))) {
+    throw new Error(`${path}: a link points to an installed package`);
+  }
+}
+
+/**
+ * What a folder asks for: the list of the lockfile, and what its package.json has
+ * and that list does not. npm installs what the lockfile has for those too. Each
+ * one has the sections where any of the two files writes its name.
+ */
+function wantedIn(
+  path: string,
+  folder: string,
+  content: unknown,
+  read: ReadFile,
+): { want: Wanted; sections: Set<string> }[] {
+  const wants = new Map<string, Wanted>();
+  const sections = new Map<string, Set<string>>();
+  const add = (from: string, list: Fields) => {
+    for (const want of wanted(from, list))
+      wants.set(JSON.stringify(want), want);
+    for (const section of SECTIONS) {
+      for (const name of Object.keys(list[section] ?? {})) {
+        sections.set(name, (sections.get(name) ?? new Set()).add(section));
+      }
+    }
+  };
+  if (isObject(content)) add(path, content);
+  const manifest = posix.join(posix.dirname(path), folder, "package.json");
+  const text = manifest.startsWith("../") ? null : read(manifest);
+  if (text !== null) add(manifest, parseJson(manifest, text));
+  return [...wants.values()].map((want) => ({
+    want,
+    sections: sections.get(want[0]) ?? new Set(),
+  }));
+}
+
+function readLockfile(
+  path: string,
+  text: string,
+  read: ReadFile,
+): Dependency[] {
   const { lockfileVersion, packages } = parseJson(path, text);
   if ((lockfileVersion !== 2 && lockfileVersion !== 3) || !isObject(packages)) {
     throw new Error(`${path}: only lockfile versions 2 and 3 are read`);
   }
-  return Object.entries(packages).flatMap(([folder, content]) => {
+  for (const [key, content] of Object.entries(packages)) {
+    checkFolder(path, key, content);
+  }
+  // The root goes in even when the lockfile does not have it.
+  const folders = Object.entries({ "": {}, ...packages });
+  return folders.flatMap(([folder, content]) => {
     // The other keys are installed packages: what they ask for is transitive.
-    if (folder.includes("node_modules/") || !isObject(content)) return [];
-    return wanted(path, content).map((want) => {
-      const entry = installed(packages, folder, want[0]);
-      const { name, version, integrity } = entry;
-      // Not the whole entry: the rest can change while the package does not.
-      const fixed = [name, version, addressOf(entry), integrity];
-      return dependency(want, version, npmOrigin(want, entry), fixed);
-    });
+    if (/(?:^|\/)node_modules\//.test(folder)) return [];
+    return wantedIn(path, folder, content, read).flatMap(({ want, sections }) =>
+      installed(packages, folder, want[0], sections).map((entry) => {
+        const { name, version, integrity } = entry;
+        // Not the whole entry: the rest can change while the package does not.
+        const fixed = [name, version, addressOf(entry), integrity];
+        return dependency(want, version, npmOrigin(want, entry), fixed);
+      }),
+    );
   });
 }
 
@@ -368,12 +457,14 @@ function readPnpmLockfile(path: string, text: string): Dependency[] {
 export function declaredDependencies(
   path: string,
   text: string,
+  read: ReadFile,
 ): Dependency[] | null {
   switch (path.slice(path.lastIndexOf("/") + 1)) {
     case "package.json":
       return readManifest(path, text);
+    case "npm-shrinkwrap.json":
     case "package-lock.json":
-      return readLockfile(path, text);
+      return readLockfile(path, text, read);
     case "pnpm-lock.yaml":
       return readPnpmLockfile(path, text);
     default:

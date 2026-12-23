@@ -46,7 +46,7 @@ uses npm or pnpm.
 | `paths.source`     | Files that end in `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` or `.cjs`                                                                                |
 | `paths.tests`      | Files named `*.test.*` or `*.spec.*` with one of those endings, files that end in `.snap`, and everything under a `__tests__` or a `__snapshots__` folder       |
 | `paths.manifests`  | `package.json` and `pnpm-workspace.yaml`, in any folder                                                                                                         |
-| `paths.lockfiles`  | `package-lock.json` and `pnpm-lock.yaml`, in any folder                                                                                                         |
+| `paths.lockfiles`  | `package-lock.json`, `npm-shrinkwrap.json` and `pnpm-lock.yaml`, in any folder                                                                                  |
 | `paths.toolConfig` | `tsconfig*.json`, `eslint.config.*`, `.eslintrc*`, `.prettierrc*`, `prettier.config.*`, `vitest.config.*`, `vitest.workspace.*` and `turbo.json`, in any folder |
 | `paths.snapshots`  | Everything under a `__snapshots__` folder, and files that end in `.snap`                                                                                        |
 

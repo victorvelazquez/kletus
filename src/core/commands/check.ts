@@ -3,8 +3,6 @@
 // arguments and writes the output. The risk command takes the same steps
 // through judge, with no checks.
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { CHECKS, runChecks } from "../checks/index.js";
 import type { Check, CheckContext } from "../checks/index.js";
 import { CONFIG_FILE, parseConfig } from "../config/index.js";
@@ -16,6 +14,7 @@ import {
   GitError,
   readChange,
   readFileAt,
+  readWorktreeFile,
   resolveBase,
 } from "../git/index.js";
 import type { Base } from "../git/index.js";
@@ -39,20 +38,6 @@ export interface JudgeOptions {
   base: string | null;
   /** The adapters and the profiles that exist. By default, none. */
   extensions?: Extensions;
-}
-
-/** The text of a file on disk, or null when there is none. */
-function readWorktreeFile(root: string, path: string): string | null {
-  try {
-    return readFileSync(join(root, path), "utf8");
-  } catch (error) {
-    // Only a missing file is "none": anything else, such as a folder with
-    // that name, is not something to fall back from.
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      return null;
-    }
-    throw error;
-  }
 }
 
 /** The configuration in a text. where says which file it is, for the messages. */
