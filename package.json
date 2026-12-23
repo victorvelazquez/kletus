@@ -20,6 +20,9 @@
     "check:names": "node scripts/check-private-names.ts",
     "check": "npm run lint && npm run typecheck && npm test && npm run build"
   },
+  "dependencies": {
+    "yaml": "2.9.1"
+  },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/node": "26.6.12",
@@ -27,7 +30,6 @@
     "prettier": "3.10.3",
     "typescript": "6.0.3",
     "typescript-eslint": "8.76.0",
-    "vitest": "5.1.2",
-    "yaml": "2.9.1"
+    "vitest": "5.1.2"
   }
 }

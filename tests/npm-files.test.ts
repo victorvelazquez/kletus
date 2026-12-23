@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { declaredDependencies } from "../src/adapters/npm-files.js";
 import type { Dependency } from "../src/core/extensions/index.js";
@@ -162,7 +163,8 @@ test.each([
   "my-package.json",
   "package.json/a",
   "my-package-lock.json",
-  "pnpm-lock.yaml",
+  "my-pnpm-lock.yaml",
+  "pnpm-lock.yml",
   "pnpm-workspace.yaml",
   "yarn.lock",
 ])("%s is not read", (path) => {
@@ -312,4 +314,188 @@ test("a name of the prototype of an object is one more name", () => {
     dependency("__proto__", "1.0.0", null),
     dependency("constructor", "*", null),
   ]);
+});
+
+const PNPM = "pnpm-lock.yaml";
+
+/** What pnpm 12 writes for a workspace with the folder apps/api. */
+const PNPM_WORKSPACE = `lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    devDependencies:
+      left-pad:
+        specifier: ^1.2.0
+        version: 1.3.0
+
+  apps/api:
+    dependencies:
+      is-odd:
+        specifier: 3.0.1
+        version: 3.0.1
+      isarray:
+        specifier: npm:isarray@^2.0.0
+        version: 2.0.5
+      root-sib:
+        specifier: file:../../sib
+        version: file:sib
+
+packages:
+
+  is-number@6.0.0:
+    resolution: {integrity: sha512-example}
+`;
+
+function pnpm(text: string, path = PNPM): unknown {
+  return declaredDependencies(path, text);
+}
+
+/** A lockfile of pnpm with these importers, written in one line. */
+function importers(text: string): string {
+  return `lockfileVersion: '9.0'\nimporters: ${text}\n`;
+}
+
+/** What a lockfile of pnpm gives for one dependency. */
+function locked(specifier: string, version: string): unknown {
+  const entry = JSON.stringify({ specifier, version });
+  return pnpm(importers(`{ .: { dependencies: { a: ${entry} } } }`));
+}
+
+test.each([PNPM, `apps/${PNPM}`])("%s gives what installs", (path) => {
+  expect(pnpm(PNPM_WORKSPACE, path)).toEqual([
+    dependency("left-pad", "^1.2.0", "1.3.0"),
+    dependency("is-odd", "3.0.1", "3.0.1"),
+    dependency("isarray", "npm:isarray@^2.0.0", null),
+    dependency("root-sib", "file:../../sib", null, true),
+  ]);
+});
+
+test.each([
+  ["10.0.1(eslint@10.10.0(jiti@1.21.7))", "10.0.1"],
+  ["1.2.3-beta.1(a@1.0.0)(b@2.0.0)", "1.2.3-beta.1"],
+  ["https://codeload.github.com/a/b/tar.gz/abc", null],
+  ["^1.0.0", null],
+  ["", null],
+])("the version '%s' of pnpm-lock.yaml gives %s", (version, exact) => {
+  expect(locked("^1.0.0", version)).toEqual([dependency("a", "^1.0.0", exact)]);
+});
+
+test.each([
+  ["workspace:*", "link:../../packages/shared"],
+  ["workspace:*", "1.0.0"],
+  ["file:../../sib", "1.0.0"],
+  ["^1.0.0", "link:../x"],
+  ["^1.0.0", "file:x"],
+])("%s that installs %s is local", (specifier, version) => {
+  expect(locked(specifier, version)).toEqual([
+    dependency("a", specifier, null, true),
+  ]);
+});
+
+test.each(["my-link:x", "my-file:x", "linkx", "filex"])(
+  "%s is not a link",
+  (version) => {
+    expect(locked("^1.0.0", version)).toEqual([
+      dependency("a", "^1.0.0", null),
+    ]);
+  },
+);
+
+test.each(ELSEWHERE)("%s has no version in pnpm-lock.yaml", (specifier) => {
+  expect(locked(specifier, "1.2.3")).toEqual([
+    dependency("a", specifier, null),
+  ]);
+});
+
+test("a folder of pnpm-lock.yaml gives its three sections, in order", () => {
+  const section = (name: string) =>
+    `{ ${name}: { specifier: 1.0.0, version: 1.0.0 } }`;
+  expect(
+    pnpm(
+      importers(
+        `{ .: { optionalDependencies: ${section("o")}, ` +
+          `devDependencies: ${section("d")}, ` +
+          `configDependencies: ${section("c")}, ` +
+          `dependencies: ${section("p")} } }`,
+      ),
+    ),
+  ).toEqual(["p", "d", "o"].map((name) => dependency(name, "1.0.0", "1.0.0")));
+});
+
+test.each(["{ .: {} }", "\n  .:", "{}"])(
+  "a pnpm-lock.yaml with the importers '%s' has no dependencies",
+  (text) => {
+    expect(pnpm(importers(text))).toEqual([]);
+  },
+);
+
+test("an empty folder does not hide the ones after it", () => {
+  const list = "{ a: { specifier: 1.0.0, version: 1.0.0 } }";
+  expect(
+    pnpm(importers(`{ .: null, x: {}, y: { dependencies: ${list} } }`)),
+  ).toEqual([dependency("a", "1.0.0", "1.0.0")]);
+});
+
+test("a merge key of pnpm-lock.yaml brings its dependencies", () => {
+  const list = "{ a: { specifier: ^1.0.0, version: 1.2.0 } }";
+  expect(pnpm(importers(`{ .: { <<: { dependencies: ${list} } } }`))).toEqual([
+    dependency("a", "^1.0.0", "1.2.0"),
+  ]);
+});
+
+test("a name of the prototype is one more name in pnpm-lock.yaml", () => {
+  const list = "{ __proto__: { specifier: 1.0.0, version: 1.0.0 } }";
+  expect(pnpm(importers(`{ __proto__: { dependencies: ${list} } }`))).toEqual([
+    dependency("__proto__", "1.0.0", "1.0.0"),
+  ]);
+});
+
+const ONLY_9 = "only lockfile version 9.0 is read";
+const NOT_YAML = "is not valid YAML";
+const NOT_OBJECT = "is not an object";
+const NO_IMPORTERS = "importers is not an object";
+const NO_FOLDER = "a folder of importers is not an object";
+const NO_LIST = "devDependencies is not a list of dependencies";
+
+test.each([
+  ["version 6.0", "lockfileVersion: '6.0'\nimporters: {}", ONLY_9],
+  ["a version in a number", "lockfileVersion: 9.0\nimporters: {}", ONLY_9],
+  ["no version", "importers: {}", ONLY_9],
+  ["broken YAML", "a: [", NOT_YAML],
+  ["a repeated key", "a: 1\na: 2", NOT_YAML],
+  ["two documents", `${importers("{}")}---\n${importers("{}")}`, NOT_YAML],
+  ["too many aliases", `x: &a 1\ny: [${"*a, ".repeat(200)}]`, NOT_YAML],
+  ["a text", "just text", NOT_OBJECT],
+  ["nothing", "", NOT_OBJECT],
+  ["a list", "[]", NOT_OBJECT],
+  ["no importers", "lockfileVersion: '9.0'", NO_IMPORTERS],
+  ["importers in a list", importers("[]"), NO_IMPORTERS],
+  ["a folder in a text", importers("{ .: a }"), NO_FOLDER],
+  ["a folder in a list", importers("{ .: [] }"), NO_FOLDER],
+  ...[
+    "null",
+    "[]",
+    "{ a: 1.0.0 }",
+    "{ a: null }",
+    "{ a: { version: 1.0.0 } }",
+    "{ a: { specifier: 1.0.0 } }",
+    "{ a: { specifier: 1, version: 1.0.0 } }",
+    "{ a: { specifier: 1.0.0, version: 1 } }",
+  ].map((list) => [
+    `the section ${list}`,
+    importers(`{ .: { devDependencies: ${list} } }`),
+    NO_LIST,
+  ]),
+])("a pnpm-lock.yaml with %s throws", (_name, text, message) => {
+  const path = `apps/api/${PNPM}`;
+  expect(() => pnpm(text, path)).toThrow(new Error(`${path}: ${message}`));
+});
+
+test("yaml is a dependency that Kletus needs to run", () => {
+  const own = JSON.parse(
+    readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+  ) as Record<string, unknown>;
+  expect(own.dependencies).toHaveProperty("yaml");
+  expect(own.devDependencies).not.toHaveProperty("yaml");
 });
