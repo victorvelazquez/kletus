@@ -319,6 +319,13 @@ test.each<[string, string, string, string[][], unknown]>([
     [],
     PASS,
   ],
+  [
+    "one that a lockfile takes from elsewhere, local for a manifest",
+    NONE,
+    "deps.txt: sib file:../sib local | deps.lock: sib file:../sib #1",
+    [["sib"]],
+    unknownVersion("sib"),
+  ],
   ["a local one alone", NONE, "deps.txt: sib file:../sib local", [], PASS],
   [
     "a local one that was there",
