@@ -35,7 +35,12 @@ function dependency(
   version: string | null,
   local = false,
 ): Dependency {
-  return { name, spec, version, local };
+  return { name, spec, version, locked: null, local };
+}
+
+/** A dependency without a version, for which a lockfile fixes these values. */
+function fixed(name: string, spec: string, ...values: unknown[]): Dependency {
+  return { ...dependency(name, spec, null), locked: JSON.stringify(values) };
 }
 
 function manifest(content: unknown, path = "package.json"): unknown {
@@ -116,12 +121,17 @@ const ELSEWHERE = [
   "github:a/b",
   "a/b",
   "https://example.invalid/a.tgz",
-  "catalog:",
+  "my-catalog:a",
 ];
 
-test.each(ELSEWHERE)("%s has no version in a package.json", (spec) => {
-  expect(one(spec)).toEqual([dependency("a", spec, null)]);
-});
+const CATALOGS = ["catalog:", "catalog:react18"];
+
+test.each([...ELSEWHERE, ...CATALOGS])(
+  "%s has no version in a package.json",
+  (spec) => {
+    expect(one(spec)).toEqual([dependency("a", spec, null)]);
+  },
+);
 
 test.each(ELSEWHERE)("%s has no version in a lockfile", (spec) => {
   expect(
@@ -129,7 +139,31 @@ test.each(ELSEWHERE)("%s has no version in a lockfile", (spec) => {
       "": { dependencies: { a: spec } },
       "node_modules/a": { version: "1.2.3" },
     }),
-  ).toEqual([dependency("a", spec, null)]);
+  ).toEqual([fixed("a", spec, null, "1.2.3", null, null)]);
+});
+
+test.each([
+  [
+    "the package, the version, the address and the hash",
+    {
+      license: "MIT",
+      integrity: "sha512-x",
+      resolved: "https://e.test/b.tgz",
+      version: "1.2.3",
+      name: "b",
+      dev: true,
+    },
+    ["b", "1.2.3", "https://e.test/b.tgz", "sha512-x"],
+  ],
+  ["only a hash", { integrity: "sha512-x" }, [null, null, null, "sha512-x"]],
+  ["nothing", {}, null],
+])("package-lock.json fixes %s", (_name, entry, values) => {
+  const spec = "npm:b@^1.0.0";
+  expect(
+    lockfile({ "": { dependencies: { a: spec } }, "node_modules/a": entry }),
+  ).toEqual([
+    values === null ? dependency("a", spec, null) : fixed("a", spec, ...values),
+  ]);
 });
 
 test.each(["workspace:*", "file:../a", "link:../a"])("%s is local", (spec) => {
@@ -201,7 +235,7 @@ test.each([2, 3])("a lockfile of version %i gives what installs", (version) => {
   expect(lockfile(WORKSPACE, version)).toEqual([
     dependency("left-pad", "^1.2.0", "1.3.0"),
     dependency("is-odd", "3.0.1", "3.0.1"),
-    dependency("isarray", "npm:isarray@^2.0.0", null),
+    fixed("isarray", "npm:isarray@^2.0.0", null, "2.0.5", null, null),
     dependency("root-sib", "file:../../sib", null, true),
   ]);
 });
@@ -242,14 +276,23 @@ test.each([
   ["no entry", {}],
   ["an entry that is null", { "node_modules/y": null }],
   ["an entry without a version", { "node_modules/y": {} }],
-  ["a version that is not a text", { "node_modules/y": { version: 1 } }],
-  ["a version in a list", { "node_modules/y": { version: ["1.0.0"] } }],
-  ["a version that is not exact", { "node_modules/y": { version: "^1.0.0" } }],
 ])("a dependency with %s has no version", (_name, entries) => {
   expect(
     lockfile({ "": { dependencies: { y: "1.0.0" } }, ...entries }),
   ).toEqual([dependency("y", "1.0.0", null)]);
 });
+
+test.each([1, ["1.0.0"], "^1.0.0"])(
+  "the version %j of package-lock.json is only compared",
+  (version) => {
+    expect(
+      lockfile({
+        "": { dependencies: { y: "1.0.0" } },
+        "node_modules/y": { version },
+      }),
+    ).toEqual([fixed("y", "1.0.0", null, version, null, null)]);
+  },
+);
 
 test("a nearest entry that is broken hides the ones above", () => {
   expect(
@@ -366,7 +409,7 @@ test.each([PNPM, `apps/${PNPM}`])("%s gives what installs", (path) => {
   expect(pnpm(PNPM_WORKSPACE, path)).toEqual([
     dependency("left-pad", "^1.2.0", "1.3.0"),
     dependency("is-odd", "3.0.1", "3.0.1"),
-    dependency("isarray", "npm:isarray@^2.0.0", null),
+    fixed("isarray", "npm:isarray@^2.0.0", "2.0.5", null, null),
     dependency("root-sib", "file:../../sib", null, true),
   ]);
 });
@@ -374,11 +417,87 @@ test.each([PNPM, `apps/${PNPM}`])("%s gives what installs", (path) => {
 test.each([
   ["10.0.1(eslint@10.10.0(jiti@1.21.7))", "10.0.1"],
   ["1.2.3-beta.1(a@1.0.0)(b@2.0.0)", "1.2.3-beta.1"],
-  ["https://codeload.github.com/a/b/tar.gz/abc", null],
-  ["^1.0.0", null],
-  ["", null],
 ])("the version '%s' of pnpm-lock.yaml gives %s", (version, exact) => {
   expect(locked("^1.0.0", version)).toEqual([dependency("a", "^1.0.0", exact)]);
+});
+
+test.each([
+  ["https://e.test/a/tar.gz/abc", "https://e.test/a/tar.gz/abc"],
+  ["https://e.test/a(b@1.0.0(c@2.0.0))(d@1.0.0)", "https://e.test/a"],
+  ["https://e.test/a(1)/b.tgz", "https://e.test/a(1)/b.tgz"],
+  ["https://e.test/a(1)/b(c@1.0.0)", "https://e.test/a(1)/b"],
+  ["b@1.0.0(c@2.0.0)", "b@1.0.0"],
+  ["1.0.0(a", "1.0.0(a"],
+  ["1.0.0(", "1.0.0("],
+  ["1.0.0(a))", "1.0.0(a))"],
+  ["1.0.0(a))(", "1.0.0(a))("],
+  ["1.0.0)", "1.0.0)"],
+  ["^1.0.0", "^1.0.0"],
+  ["", ""],
+])("the version '%s' of pnpm-lock.yaml fixes '%s'", (version, value) => {
+  expect(locked("^1.0.0", version)).toEqual([
+    fixed("a", "^1.0.0", value, null, null),
+  ]);
+});
+
+test.each(CATALOGS)("%s has the version of pnpm-lock.yaml", (specifier) => {
+  expect(locked(specifier, "1.2.3(b@1.0.0)")).toEqual([
+    dependency("a", specifier, "1.2.3"),
+  ]);
+  expect(locked(specifier, "b@1.2.3")).toEqual([
+    fixed("a", specifier, "b@1.2.3", null, null),
+  ]);
+});
+
+const ALIAS = "npm:b@^1.0.0";
+
+/** A lockfile of pnpm with the alias a of b, and these packages. */
+function alias(packages: string): string {
+  const entry = `{ specifier: "${ALIAS}", version: b@1.2.3(c@1.0.0) }`;
+  return `${importers(`{ .: { dependencies: { a: ${entry} } } }`)}packages: ${packages}\n`;
+}
+
+const HASH = "{ resolution: { integrity: x }, engines: { node: '>=1' } }";
+const TARBALL =
+  "{ resolution: { tarball: t, gitHosted: true, integrity: y }, engines: {} }";
+const HASH_FIXED = [["integrity", "x"]];
+const TARBALL_FIXED = [
+  ["integrity", "y"],
+  ["tarball", "t"],
+];
+
+test.each([
+  ["the version", `{ b@1.2.3: ${HASH} }`, null, HASH_FIXED],
+  ["the name", `{ a@b@1.2.3: ${TARBALL} }`, TARBALL_FIXED, null],
+  [
+    "both",
+    `{ b@1.2.3: ${HASH}, a@b@1.2.3: ${TARBALL} }`,
+    TARBALL_FIXED,
+    HASH_FIXED,
+  ],
+  ["the peers", `{ b@1.2.3(c@1.0.0): ${HASH} }`, null, null],
+  ["a null entry", "{ b@1.2.3: null }", null, null],
+  ["an empty entry", "{ b@1.2.3: {} }", null, null],
+  ["a resolution in a text", "{ b@1.2.3: { resolution: x } }", null, null],
+  ["no packages", "null", null, null],
+  ["packages in a list", "[]", null, null],
+])(
+  "pnpm-lock.yaml fixes where a package comes from: %s",
+  (_name, packages, byName, byVersion) => {
+    expect(pnpm(alias(packages))).toEqual([
+      fixed("a", ALIAS, "b@1.2.3", byName, byVersion),
+    ]);
+  },
+);
+
+test("each document of pnpm-lock.yaml has its own packages", () => {
+  const text = (hash: string) =>
+    alias(`{ b@1.2.3: { resolution: { integrity: ${hash} } } }`);
+  expect(pnpm(`${text("x")}---\n${text("y")}`)).toEqual(
+    ["x", "y"].map((hash) =>
+      fixed("a", ALIAS, "b@1.2.3", null, [["integrity", hash]]),
+    ),
+  );
 });
 
 test.each([
@@ -397,14 +516,14 @@ test.each(["my-link:x", "my-file:x", "linkx", "filex"])(
   "%s is not a link",
   (version) => {
     expect(locked("^1.0.0", version)).toEqual([
-      dependency("a", "^1.0.0", null),
+      fixed("a", "^1.0.0", version, null, null),
     ]);
   },
 );
 
 test.each(ELSEWHERE)("%s has no version in pnpm-lock.yaml", (specifier) => {
   expect(locked(specifier, "1.2.3")).toEqual([
-    dependency("a", specifier, null),
+    fixed("a", specifier, "1.2.3", null, null),
   ]);
 });
 

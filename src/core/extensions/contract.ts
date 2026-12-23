@@ -20,6 +20,11 @@ export interface Dependency {
   spec: string;
   /** The exact version that installs; null when the file does not tell. */
   version: string | null;
+  /**
+   * What a lockfile fixes for it when that is not a version of the registry, such
+   * as a commit; null otherwise. It is only compared, never shown or sent.
+   */
+  locked: string | null;
   /** True for code of the repository or of the disk: it is never looked up. */
   local: boolean;
 }

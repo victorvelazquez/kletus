@@ -481,6 +481,7 @@ const LEFT_PAD = {
   name: "left-pad",
   spec: "1.3.0",
   version: "1.3.0",
+  locked: null,
   local: false,
 };
 

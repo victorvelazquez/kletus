@@ -52,7 +52,10 @@ function key({ name, version, local }: Dependency): string {
   return local ? `${shown}, local` : shown;
 }
 
-/** Reads "name spec version" lines; what its table lacks is a healthy package. */
+/**
+ * Reads "name spec version" lines, where a version like "#1" is what a lockfile
+ * fixes instead of one; what its table lacks is a healthy package.
+ */
 class FakeSource implements DependencySource {
   /** What each call to lookup asked for, and its signal. */
   readonly calls: string[][] = [];
@@ -67,9 +70,10 @@ class FakeSource implements DependencySource {
       .filter((line) => line !== "")
       .map((line) => {
         const [name = "", spec = "", version = ""] = line.split(" ");
-        const known = version !== "-" && version !== "local";
+        const locked = version.startsWith("#") ? version : null;
         const local = version === "local";
-        return { name, spec, version: known ? version : null, local };
+        const known = version !== "-" && !local && locked === null;
+        return { name, spec, version: known ? version : null, locked, local };
       });
   }
 
@@ -391,6 +395,41 @@ test.each<[string, string, string, string[][], unknown]>([
     NONE,
     "deps.txt: x ^1 - | deps.lock: a ^1 1.0.0",
     [["a@1.0.0", "x"]],
+    unknownVersion("x"),
+  ],
+  [
+    "a commit that only the lockfile changes",
+    "deps.lock: x github:a/x #1, y github:a/y #1",
+    "deps.lock: x github:a/x #2, y github:a/y #1",
+    [["x"]],
+    unknownVersion("x"),
+  ],
+  [
+    "a commit of a name that the registry does not have",
+    "deps.lock: ghost github:a/x #1",
+    "deps.lock: ghost github:a/x #2",
+    [["ghost"]],
+    fail(notFound("ghost", "deps.lock")),
+  ],
+  [
+    "one that is no longer local",
+    "deps.lock: x * local",
+    "deps.lock: x * -",
+    [["x"]],
+    unknownVersion("x"),
+  ],
+  [
+    "what is fixed, without the version that comes in",
+    NONE,
+    "deps.lock: x ^1 #1, x ^1 1.0.0",
+    [["x", "x@1.0.0"]],
+    unknownVersion("x"),
+  ],
+  [
+    "what is fixed, without the version that was there",
+    "deps.lock: x ^1 1.0.0",
+    "deps.lock: x ^1 1.0.0, x ^1 #1",
+    [["x"]],
     unknownVersion("x"),
   ],
 ])("what is asked: %s", async (_name, before, after, calls, expected) => {

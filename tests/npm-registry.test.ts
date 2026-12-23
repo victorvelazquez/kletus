@@ -27,7 +27,13 @@ const URL_A = "https://github.com/advisories/GHSA-35jh-r3h4-6jhm";
 const URL_B = "https://github.com/advisories/GHSA-29mw-wpgm-hmr9";
 
 function dependency(name: string, version: string | null = null): Dependency {
-  return { name, spec: version ?? "^1.0.0", version, local: false };
+  return {
+    name,
+    spec: version ?? "^1.0.0",
+    version,
+    locked: null,
+    local: false,
+  };
 }
 
 function found(
