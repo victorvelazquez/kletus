@@ -75,6 +75,7 @@ export const CHECKS: readonly Check[] = [
   weakenedTests,
   exceptions,
   changeSize,
+  newDependencies,
   commitMessage,
   branchName,
 ];
