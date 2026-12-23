@@ -36,10 +36,12 @@ import { createWeakenedTests, weakenedTests } from "./c07-weakened-tests.js";
 import { createExceptions, exceptions } from "./c08-exceptions.js";
 import { changeSize, countedLines } from "./c09-change-size.js";
 import { commitMessage, TYPES } from "./c26-commit-message.js";
+import { branchName } from "./c27-branch-name.js";
 import type { Check } from "./contract.js";
 
 export {
   affectedTests,
+  branchName,
   changeSize,
   commitMessage,
   countedLines,
@@ -68,4 +70,5 @@ export const CHECKS: readonly Check[] = [
   exceptions,
   changeSize,
   commitMessage,
+  branchName,
 ];
