@@ -1,9 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { ADAPTERS } from "../src/adapters/index.js";
-import { typescript } from "../src/adapters/typescript.js";
+import { declaredDependencies } from "../src/adapters/npm-files.js";
+import { createTypescript, typescript } from "../src/adapters/typescript.js";
 import { relatedTests } from "../src/core/checks/index.js";
 import { type Config, parseConfig } from "../src/core/config/index.js";
 import {
@@ -14,6 +15,7 @@ import { type Change, groupsOf } from "../src/core/git/index.js";
 import { isValidPattern } from "../src/core/glob.js";
 import { assessRisk } from "../src/core/risk/index.js";
 import { createFixtureRepo, type FixtureRepo } from "./helpers/fixture-repo.ts";
+import { startFakeRegistry } from "./helpers/fake-registry.ts";
 import { marker } from "./helpers/markers.ts";
 
 const PROJECT_MODULES = join(import.meta.dirname, "..", "node_modules");
@@ -473,4 +475,49 @@ test("a repository adds its markers after the ones of the adapter", () => {
     ...MARKERS,
     testSkip: [...MARKERS.testSkip, "@Disabled"],
   });
+});
+
+const LEFT_PAD = {
+  name: "left-pad",
+  spec: "1.3.0",
+  version: "1.3.0",
+  local: false,
+};
+
+test("the adapter brings the source of its dependencies", async () => {
+  const published = "2018-04-09T01:10:45.796Z";
+  const { url, requests } = await startFakeRegistry({
+    "left-pad": {
+      body: { versions: { "1.3.0": {} }, time: { "1.3.0": published } },
+    },
+  });
+  const { signal } = new AbortController();
+  const adapter = createTypescript({ registry: url });
+
+  expect(typescript.dependencies).toHaveProperty(
+    "declared",
+    declaredDependencies,
+  );
+  expect(adapter.dependencies).toHaveProperty("declared", declaredDependencies);
+  expect(await adapter.dependencies?.lookup([LEFT_PAD], signal)).toEqual([
+    { found: true, published, vulnerabilities: [] },
+  ]);
+  expect(requests).toHaveLength(2);
+});
+
+test("without another registry, the adapter asks the public one", async () => {
+  const asked = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(new Response("", { status: 404 }));
+  onTestFinished(() => {
+    asked.mockRestore();
+  });
+  const { signal } = new AbortController();
+
+  expect(await typescript.dependencies?.lookup([LEFT_PAD], signal)).toEqual([
+    { found: false, published: null, vulnerabilities: [] },
+  ]);
+  expect(asked.mock.calls.map(([address]) => address)).toEqual([
+    "https://registry.npmjs.org/left-pad",
+  ]);
 });

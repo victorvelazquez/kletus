@@ -124,7 +124,7 @@ export type ReadFile = (path: string) => string | null;
 An adapter may also bring `dependencies`: how to read the dependencies a
 manifest or a lockfile declares, and how to ask the registry of its
 language about each one. Check C10 uses it, and its types are in the same
-file. No adapter brings one yet.
+file. The `typescript` adapter brings one, for npm and pnpm.
 
 An adapter lives in `src/adapters/` and a profile in `src/profiles/`. They
 may import from the core; the core never imports from them. A new language
