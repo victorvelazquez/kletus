@@ -358,6 +358,41 @@ test.each<[string, string, string, string[][], unknown]>([
     [["y@1.1.0"]],
     PASS,
   ],
+  [
+    "a URL, without the version of another spec",
+    NONE,
+    "deps.txt: x https://e.test/x.tgz -, x 1.0.0 1.0.0",
+    [["x", "x@1.0.0"]],
+    unknownVersion("x"),
+  ],
+  [
+    "an alias, after the version of another spec",
+    NONE,
+    "deps.txt: x 1.0.0 1.0.0, x npm:evil@1.0.0 -",
+    [["x", "x@1.0.0"]],
+    unknownVersion("x"),
+  ],
+  [
+    "a range, without the version of another spec in another file",
+    NONE,
+    "deps.txt: x ^1.0.0 - | sub/deps.txt: x 1.0.0 1.0.0",
+    [["x", "x@1.0.0"]],
+    unknownVersion("x"),
+  ],
+  [
+    "the version that a range had, when another spec comes in",
+    "deps.lock: y ^1 1.0.0",
+    "deps.txt: y ^1 - | deps.lock: y ^1 1.0.0, y 2.0.0 2.0.0",
+    [["y@1.0.0", "y@2.0.0"]],
+    PASS,
+  ],
+  [
+    "not the version of the same range of another package",
+    NONE,
+    "deps.txt: x ^1 - | deps.lock: a ^1 1.0.0",
+    [["a@1.0.0", "x"]],
+    unknownVersion("x"),
+  ],
 ])("what is asked: %s", async (_name, before, after, calls, expected) => {
   const source = new FakeSource();
   const given = context(createRepo(before, after), source);
