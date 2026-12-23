@@ -20,7 +20,13 @@ interface Added {
 }
 
 function isSame(a: Dependency, b: Dependency): boolean {
-  return a.name === b.name && a.spec === b.spec && a.version === b.version;
+  return (
+    a.name === b.name &&
+    a.spec === b.spec &&
+    a.version === b.version &&
+    a.locked === b.locked &&
+    a.local === b.local
+  );
 }
 
 function compare(a: string, b: string): number {
@@ -38,7 +44,8 @@ function byNameAndVersion(a: Dependency, b: Dependency): number {
  * a version takes those that the change adds for that name and that same spec,
  * such as the one a lockfile gives to the range of a manifest; if there are
  * none, those that the files already had for them. The version of another spec
- * says nothing: a URL and a version are two packages.
+ * says nothing: a URL and a version are two packages. Neither does any other
+ * version when the lockfile fixes something else, such as a commit.
  */
 function questions(
   added: readonly Added[],
@@ -46,10 +53,10 @@ function questions(
 ): Dependency[] {
   const asked = new Map<string, Dependency>();
   for (const { dependency } of added) {
-    const { name, spec, version } = dependency;
+    const { name, spec, version, locked } = dependency;
     if (current.some((other) => other.local && other.name === name)) continue;
     let options = [dependency];
-    if (version === null) {
+    if (version === null && locked === null) {
       const known = added.some(
         ({ dependency: other }) =>
           other.name === name && other.spec === spec && other.version !== null,

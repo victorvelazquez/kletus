@@ -105,22 +105,35 @@ function wanted(path: string, manifest: Fields): Wanted[] {
   );
 }
 
-/** The dependency, with the version that some file gives for it, if any. */
+/**
+ * The dependency, with the version that some file gives for it, if any. `fixed`
+ * is what a lockfile says of the package, to compare when there is no version.
+ */
 function dependency(
   [name, spec]: Wanted,
   version: unknown,
   linked: boolean,
+  fixed: readonly unknown[] = [],
 ): Dependency {
   const local =
     linked || LOCAL_PREFIXES.some((prefix) => spec.startsWith(prefix));
   // An alias, an address of Git and a URL do not come from the registry by
-  // name and version, even when the lockfile has a version for that name.
+  // name and version, even when the lockfile has a version for that name. What
+  // a catalog of pnpm gives does, unless it is one of those.
   const known =
     !local &&
-    !/[:/]/.test(spec) &&
+    (spec.startsWith("catalog:") || !/[:/]/.test(spec)) &&
     typeof version === "string" &&
     EXACT_VERSION.test(version);
-  return { name, spec, version: known ? version : null, local };
+  const compared =
+    !local && !known && fixed.some((value) => value !== undefined);
+  return {
+    name,
+    spec,
+    version: known ? version : null,
+    locked: compared ? JSON.stringify(fixed) : null,
+    local,
+  };
 }
 
 /** The entry of the package that a folder gets: the one of the nearest folder. */
@@ -152,18 +165,64 @@ function readLockfile(path: string, text: string): Dependency[] {
     if (folder.includes("node_modules/") || !isObject(content)) return [];
     return wanted(path, content).map((want) => {
       const entry = installed(packages, folder, want[0]);
-      return dependency(want, entry.version, entry.link === true);
+      const { name, version, resolved, integrity } = entry;
+      // Not the whole entry: the rest can change while the package does not.
+      const fixed = [name, version, resolved, integrity];
+      return dependency(want, version, entry.link === true, fixed);
     });
   });
 }
 
-function pnpmDependency(name: string, entry: unknown): Dependency | null {
+/**
+ * The version without the peers that pnpm adds in parentheses at the end:
+ * 10.0.1(eslint@10.10.0(jiti@1.21.7)). They are taken from the end because a URL
+ * can have parentheses of its own.
+ */
+function withoutPeers(version: string): string {
+  let end = version.length;
+  let depth = 0;
+  for (let index = end - 1; index >= 0; index -= 1) {
+    if (version[index] === ")") {
+      depth += 1;
+    } else if (depth === 0) {
+      break;
+    } else if (version[index] === "(") {
+      depth -= 1;
+      if (depth === 0) end = index;
+    }
+  }
+  return version.slice(0, end);
+}
+
+/** Where a package comes from, as a list in a fixed order; null if not told. */
+function resolutionOf(packages: unknown, key: string): unknown {
+  if (!isObject(packages) || !Object.hasOwn(packages, key)) return null;
+  const entry = packages[key];
+  if (!isObject(entry) || !isObject(entry.resolution)) return null;
+  return (
+    Object.entries(entry.resolution)
+      // Some versions of pnpm write it and others do not, for the same package.
+      .filter(([field]) => field !== "gitHosted")
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+  );
+}
+
+function pnpmDependency(
+  packages: unknown,
+  name: string,
+  entry: unknown,
+): Dependency | null {
   if (!isObject(entry)) return null;
   const { specifier, version } = entry;
   if (typeof specifier !== "string" || typeof version !== "string") return null;
-  // pnpm adds the peers it resolved, in parentheses: 10.0.1(eslint@10.10.0).
-  const exact = version.split("(")[0];
-  return dependency([name, specifier], exact, LINKED_VERSION.test(version));
+  const exact = withoutPeers(version);
+  return dependency([name, specifier], exact, LINKED_VERSION.test(version), [
+    exact,
+    // The key of an alias is its version. Both go in: with only one of them, an
+    // entry that pnpm does not use could hide a change in the other.
+    resolutionOf(packages, `${name}@${exact}`),
+    resolutionOf(packages, exact),
+  ]);
 }
 
 /**
@@ -173,7 +232,8 @@ function pnpmDependency(name: string, entry: unknown): Dependency | null {
  * where nobody looks.
  */
 function readPnpmLockfile(path: string, text: string): Dependency[] {
-  return parseYaml(path, text).flatMap(({ lockfileVersion, importers }) => {
+  return parseYaml(path, text).flatMap((document) => {
+    const { lockfileVersion, importers, packages } = document;
     if (lockfileVersion !== "9.0") {
       throw new Error(`${path}: only lockfile version 9.0 is read`);
     }
@@ -185,7 +245,9 @@ function readPnpmLockfile(path: string, text: string): Dependency[] {
       if (!isObject(folder)) {
         throw new Error(`${path}: a folder of importers is not an object`);
       }
-      return entries(path, folder, PNPM_SECTIONS, pnpmDependency);
+      return entries(path, folder, PNPM_SECTIONS, (name, entry) =>
+        pnpmDependency(packages, name, entry),
+      );
     });
   });
 }
