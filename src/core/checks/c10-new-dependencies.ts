@@ -33,20 +33,37 @@ function byNameAndVersion(a: Dependency, b: Dependency): number {
 }
 
 /**
- * What to ask: one dependency for each name and version. One without a version
- * takes those that the change adds for that name, such as the one a lockfile
- * gives to the range of a manifest.
+ * What to ask: one dependency for each name and version. A name that some file
+ * declares as local is code of the repository, and is not asked for. One without
+ * a version takes those that the change adds for that name, such as the one a
+ * lockfile gives to the range of a manifest; if there are none, those that the
+ * files already had for that same range.
  */
-function questions(added: readonly Added[]): Dependency[] {
+function questions(
+  added: readonly Added[],
+  current: readonly Dependency[],
+): Dependency[] {
   const asked = new Map<string, Dependency>();
   for (const { dependency } of added) {
-    const { name, version } = dependency;
-    const known = added.some(
-      ({ dependency: other }) => other.name === name && other.version !== null,
-    );
-    const id = JSON.stringify([name, version]);
-    if ((version !== null || !known) && !asked.has(id)) {
-      asked.set(id, { ...dependency, local: false });
+    const { name, spec, version } = dependency;
+    if (current.some((other) => other.local && other.name === name)) continue;
+    let options = [dependency];
+    if (version === null) {
+      const known = added.some(
+        ({ dependency: other }) =>
+          other.name === name && other.version !== null,
+      );
+      // The versions that the change adds are asked for on their own.
+      if (known) continue;
+      const had = current.filter(
+        (other) =>
+          other.name === name && other.spec === spec && other.version !== null,
+      );
+      if (had.length > 0) options = had;
+    }
+    for (const option of options) {
+      const id = JSON.stringify([name, option.version]);
+      if (!asked.has(id)) asked.set(id, option);
     }
   }
   return [...asked.values()].sort(byNameAndVersion);
@@ -80,12 +97,14 @@ export function createNewDependencies(
       }
 
       const added: Added[] = [];
+      const current: Dependency[] = [];
       for (const { path, oldPath } of files) {
         const today = source.declared(
           path,
           readFileSync(join(root, path), "utf8"),
         );
         if (today === null) continue;
+        current.push(...today);
         // As the branch found it: what the base changed later is not the change.
         const old = oldPath ?? path;
         const text = readFileAt(root, base.mergeBase, old);
@@ -97,7 +116,7 @@ export function createNewDependencies(
         }
       }
 
-      const asked = questions(added);
+      const asked = questions(added, current);
       if (asked.length === 0) return { status: "pass" };
       const facts = await source.lookup(asked, signal);
       if (facts.length !== asked.length) {
