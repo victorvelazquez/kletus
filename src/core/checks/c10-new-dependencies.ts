@@ -80,17 +80,18 @@ export function createNewDependencies(
       }
 
       const added: Added[] = [];
-      for (const { path } of files) {
+      for (const { path, oldPath } of files) {
         const today = source.declared(
           path,
           readFileSync(join(root, path), "utf8"),
         );
         if (today === null) continue;
         // As the branch found it: what the base changed later is not the change.
-        const text = readFileAt(root, base.mergeBase, path);
-        const before = text === null ? [] : (source.declared(path, text) ?? []);
+        const old = oldPath ?? path;
+        const text = readFileAt(root, base.mergeBase, old);
+        const before = text === null ? [] : (source.declared(old, text) ?? []);
         for (const dependency of today) {
-          if (!before.some((old) => isSame(old, dependency))) {
+          if (!before.some((had) => isSame(had, dependency))) {
             added.push({ path, dependency });
           }
         }

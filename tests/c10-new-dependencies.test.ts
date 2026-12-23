@@ -194,6 +194,7 @@ const BOTH = [
   tooNew("both@1.0.0", "2026-12-20"),
   vulnerable("both@1.0.0", ONE),
 ];
+const MOVED = fail(vulnerable("old@1.0.0", OLD, "sub/deps.txt"));
 const GHOST = notFound("ghost@1.0.0");
 
 test.each<[string, string, unknown]>([
@@ -314,6 +315,22 @@ test.each<[string, string, string, string[][], unknown]>([
   expect(source.calls).toStrictEqual(calls);
   for (const received of source.signals) expect(received).toBe(signal);
 });
+
+test.each([
+  ["its old path", "deps.txt", [], PASS],
+  ["nothing, if it was not read", "other.txt", [["old@1.0.0"]], MOVED],
+])(
+  "a renamed file is compared with %s",
+  async (_name, path, calls, expected) => {
+    const repo = createRepo(`${path}: old 1 1.0.0`, "sub/keep.txt: text");
+    repo.git("mv", path, "sub/deps.txt");
+    repo.commit("Move the file");
+    const source = new FakeSource();
+
+    expect(await run(context(repo, source))).toStrictEqual(expected);
+    expect(source.calls).toStrictEqual(calls);
+  },
+);
 
 test("what the base removed after the branch was cut is not new", async () => {
   const repo = createRepo("deps.txt: old 1 1.0.0", NONE);
