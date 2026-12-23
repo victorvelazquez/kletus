@@ -628,6 +628,7 @@ test("a byte order mark at the start is not part of the JSON", () => {
 });
 
 const BAD_KEY = "a folder of packages is not as npm writes it";
+const BAD_FOLDER = "two packages can have the same folder";
 const BAD_LINK = "a link points to an installed package";
 
 test.each([
@@ -736,6 +737,12 @@ packages:
     resolution: {integrity: sha512-example}
   root-sib@file:sib:
     resolution: {directory: sib, type: directory}
+
+snapshots:
+
+  is-odd@3.0.1: {}
+  left-pad@1.3.0: {}
+  root-sib@file:sib: {}
 `;
 
 function pnpm(text: string, path = PNPM): unknown {
@@ -753,7 +760,7 @@ function installs(names: string[], text: string): string {
     `${name}@1.0.0`,
     { resolution: { integrity: "x" } },
   ]);
-  return `${importers(text)}packages: ${JSON.stringify(Object.fromEntries(packages))}\n`;
+  return `${importers(text)}packages: ${JSON.stringify(Object.fromEntries(packages))}\nsnapshots: {}\n`;
 }
 
 /** What a lockfile of pnpm gives for one dependency, with these packages. */
@@ -765,7 +772,7 @@ function locked(
 ): unknown {
   const entry = JSON.stringify({ [name]: { specifier, version } });
   const text = importers(`{ .: { dependencies: ${entry} } }`);
-  return pnpm(`${text}packages: ${JSON.stringify(packages)}\n`);
+  return pnpm(`${text}packages: ${JSON.stringify(packages)}\nsnapshots: {}\n`);
 }
 
 test.each([PNPM, `apps/${PNPM}`])("%s gives what installs", (path) => {
@@ -821,7 +828,7 @@ const ALIAS = "npm:b@^1.0.0";
 /** A lockfile of pnpm with the alias a of b, and these packages. */
 function alias(packages: string): string {
   const entry = `{ specifier: "${ALIAS}", version: b@1.2.3(c@1.0.0) }`;
-  return `${importers(`{ .: { dependencies: { a: ${entry} } } }`)}packages: ${packages}\n`;
+  return `${importers(`{ .: { dependencies: { a: ${entry} } } }`)}packages: ${packages}\nsnapshots: {}\n`;
 }
 
 const HASH = "{ resolution: { integrity: x }, engines: { node: '>=1' } }";
@@ -907,6 +914,7 @@ test.each([
       },
     },
     packages,
+    snapshots: {},
     [list]: { [key]: { ...(list === "packages" ? from : {}), ...more } },
   });
   expect(pnpm(text)).toEqual([
@@ -1035,6 +1043,141 @@ test.each(ELSEWHERE)("%s has no version in pnpm-lock.yaml", (specifier) => {
   ]);
 });
 
+test.each([
+  "link:node_modules/.pnpm/b@1.0.0/node_modules/b",
+  "link:../node_modules/b",
+  "link:Node_Modules/b",
+  "file:node_modules/b",
+])("the version %s of pnpm-lock.yaml is of an installed package", (version) => {
+  const directory = version.slice("file:".length);
+  const folder = { resolution: { directory, type: "directory" } };
+  expect(() => locked("^1.0.0", version, { [`a@${version}`]: folder })).toThrow(
+    new Error(`${PNPM}: ${BAD_LINK}`),
+  );
+});
+
+test("an alias with node_modules in its version is not a link", () => {
+  const version = "https://e.test/node_modules/b.tgz";
+  expect(locked("^1.0.0", version)).toEqual([
+    fixed("a", "^1.0.0", version, null, null),
+  ]);
+});
+
+test.each<object>([
+  { type: "directory", directory: "y" },
+  { type: "directory" },
+  { directory: "x" },
+  { tarball: "file:y" },
+])("file:x is not of the disk with the resolution %j", (resolution) => {
+  const values = Object.entries(resolution).sort(([a], [b]) =>
+    a < b ? -1 : 1,
+  );
+  expect(locked("file:x", "file:x", { "a@file:x": { resolution } })).toEqual([
+    fixed("a", "file:x", "file:x", values, null),
+  ]);
+});
+
+/** What a lockfile of pnpm with these snapshots gives. */
+function snapshots(list: Record<string, object>): unknown {
+  return pnpm(`${importers("{}")}snapshots: ${JSON.stringify(list)}\n`);
+}
+
+function keys(...names: string[]): Record<string, object> {
+  return Object.fromEntries(names.map((name) => [name, {}]));
+}
+
+const LONG = `a@1.0.0(${"b".repeat(120)}@1.0.0#)`;
+// The first letters of the name, and the hash that pnpm 10 and pnpm 9 add.
+const SHORT_10 = "a@1.0.0_bbb_1692558cc76104f32e0199e5faaea021";
+const SHORT_9 = "a@1.0.0_bbb_ifhmazasxiseplbyzqskirqlh4";
+
+test.each([
+  ["a@1.0.0(b@1.0.0)", "a@1.0.0_b@1.0.0"],
+  ["a@1.0.0(b@1.0.0)", "c@1.0.0", "a@1.0.0(b@1.0.0"],
+  ["a@1.0.0(b@1.0.0)(c@1.0.0)", "a@1.0.0_b@1.0.0_c@1.0.0"],
+  ["a@1.0.0(b@1.0.0(c@1.0.0))(d@1.0.0)", "a@1.0.0_b@1.0.0_c@1.0.0__d@1.0.0"],
+  ["a@1.0.0(b\u00e9@1.0.0)", "a@1.0.0_be\u0301@1.0.0"],
+  ["a@1.0.0(s@1.0.0)", "a@1.0.0_\u017f@1.0.0"],
+  ["A@1.0.0(b@1.0.0)", "A@1.0.0_b@1.0.0"],
+  [LONG, SHORT_10],
+  [LONG, SHORT_9],
+  [LONG, SHORT_9.toUpperCase()],
+  [SHORT_10.replace(/_([^_]*)$/, "($1)"), LONG],
+  ...Array.from('\\/:*?"<>|#').map((sign) => [`a@1${sign}${sign}0`, "a@1++0"]),
+])(
+  "two packages of pnpm-lock.yaml have the same folder: %s and %s",
+  (...names) => {
+    expect(() => snapshots(keys(...names))).toThrow(
+      new Error(`${PNPM}: ${BAD_FOLDER}`),
+    );
+  },
+);
+
+test.each<[string, object]>([
+  ["a@1.0.0", { dependencies: { A: "b@1.0.0" } }],
+  ["a@1.0.0", { optionalDependencies: { A: "b@1.0.0" } }],
+  ["a@1.0.0", { dependencies: { b: "1.0.0", A: "b@1.0.0", c: "1.0.0" } }],
+  ["a@1.0.0(b@1.0.0)", { dependencies: { A: "b@1.0.0" } }],
+  ["@s/be\u0301@1.0.0", { dependencies: { "@s/b\u00e9": "b@1.0.0" } }],
+  ["b@1.0.0", { dependencies: { "../../a@1.0.0/node_modules/a": "c@1.0.0" } }],
+  ["b@1.0.0", { dependencies: { "@s/../a": "c@1.0.0" } }],
+  ["b@1.0.0", { dependencies: { "..": "c@1.0.0" } }],
+  ["ass@1.0.0", { dependencies: { "a\u1e9e": "b@1.0.0" } }],
+  ["b@1.0.0", { dependencies: { "/a": "c@1.0.0" } }],
+  ["b@1.0.0", { dependencies: { "\\a": "c@1.0.0" } }],
+  ["b@1.0.0", { dependencies: { "@s\\x/a": "c@1.0.0" } }],
+  ["b\\c@1.0.0", {}],
+  ["/a@1.0.0", {}],
+  ["../a@1.0.0", {}],
+  ["b/c@1.0.0", {}],
+])(
+  "%s of pnpm-lock.yaml takes the place of another with %j",
+  (key, content) => {
+    expect(() => snapshots({ [key]: content })).toThrow(
+      new Error(`${PNPM}: ${BAD_FOLDER}`),
+    );
+  },
+);
+
+const HEX = "0123456789abcdef".repeat(2);
+
+test("the keys that pnpm writes in snapshots have their own folders", () => {
+  const names = [
+    "a@1.0.0",
+    "a@1.0.0(b@1.0.0)",
+    "a@1.0.0)",
+    "a@1.0.0(b@1.0.0)(c@1.0.0)",
+    "a@1.0.0(b@1.0.0(c@1.0.0))",
+    "@s/a@1.0.0",
+    "Aa@1.0.0",
+    "aA@1.0.0",
+    LONG,
+    `a@1.0.0(patch_hash=${HEX}${HEX})`,
+    `a@1.0.0(${HEX})`,
+    "a@1.0.0(abcdefghijklmnopqrstuvwxyz)",
+    `a@https://codeload.github.com/o/a/tar.gz/${HEX}01234567`,
+  ];
+  const asks = { dependencies: { b: "1.0.0", "@s/c": "1.0.0", a: "0.1.0" } };
+  expect(snapshots({ ...keys(...names), "a@2.0.0": asks })).toEqual([]);
+});
+
+test.each([
+  ["packages: { a@1.0.0: { dependencies: { b: 1.0.0 } } }", "snapshots: {}"],
+  ["packages: { a@1.0.0: { optionalDependencies: {} } }", "snapshots: {}"],
+  ["packages: { b@1.0.0: {}, a@1.0.0: { dependencies: {} } }", "snapshots: {}"],
+  ["packages: {}", ""],
+  ["packages: {}", "snapshots: []"],
+])("pnpm does not write %s with %s", (packages, rest) => {
+  expect(() => pnpm(`${importers("{}")}${packages}\n${rest}\n`)).toThrow(
+    new Error(`${PNPM}: packages and snapshots are not as pnpm writes them`),
+  );
+});
+
+test("each document of pnpm-lock.yaml has its own folders", () => {
+  const one = `${importers("{}")}snapshots: { a@1.0.0: {} }\n`;
+  expect(pnpm(`---\n${one}---\n${one}`)).toEqual([]);
+});
+
 test("a folder of pnpm-lock.yaml gives its five sections, in order", () => {
   const section = (name: string) =>
     `{ ${name}: { specifier: 1.0.0, version: 1.0.0 } }`;
@@ -1076,6 +1219,11 @@ packages:
     resolution: {integrity: sha512-example}
   pnpm@12.30.1:
     resolution: {integrity: sha512-example}
+
+snapshots:
+
+  is-number@7.0.0: {}
+  pnpm@12.30.1: {}
 
 ---
 `;
