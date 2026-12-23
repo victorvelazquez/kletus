@@ -5,7 +5,7 @@ import type {
   Dependency,
   DependencyFacts,
 } from "../src/core/extensions/index.js";
-import { startFakeRegistry } from "./helpers/fake-registry.ts";
+import { ADVISORIES_PATH, startFakeRegistry } from "./helpers/fake-registry.ts";
 import type { Answer, FakeRegistry } from "./helpers/fake-registry.ts";
 
 const DATE = "2018-04-09T01:10:45.796Z";
@@ -23,13 +23,23 @@ const LEFT_PAD: Answer = {
 };
 const NOT_FOUND = { found: false, published: null, vulnerabilities: [] };
 const BAD_ANSWER = "the registry sent an answer it should not for left-pad";
+const URL_A = "https://github.com/advisories/GHSA-35jh-r3h4-6jhm";
+const URL_B = "https://github.com/advisories/GHSA-29mw-wpgm-hmr9";
 
 function dependency(name: string, version: string | null = null): Dependency {
   return { name, spec: version ?? "^1.0.0", version, local: false };
 }
 
-function found(published: string | null): DependencyFacts {
-  return { found: true, published, vulnerabilities: [] };
+function found(
+  published: string | null,
+  vulnerabilities: string[] = [],
+): DependencyFacts {
+  return { found: true, published, vulnerabilities };
+}
+
+/** The request for the advisories of one version. */
+function post(name: string, version: string): string {
+  return `POST ${ADVISORIES_PATH} ${JSON.stringify({ [name]: [version] })}`;
 }
 
 function lookup(
@@ -58,8 +68,12 @@ test("a package and a version that exist give the date of the version", async ()
   expect(await lookup(registry, [dependency("left-pad", "1.3.0")])).toEqual([
     found(DATE),
   ]);
-  expect(registry.requests).toEqual(["GET /left-pad"]);
-  expect(registry.accepts).toEqual(["application/json"]);
+  expect(registry.requests).toEqual([
+    "GET /left-pad",
+    post("left-pad", "1.3.0"),
+  ]);
+  expect(registry.accepts).toEqual(["application/json", "application/json"]);
+  expect(registry.contentTypes).toEqual(["application/json"]);
 });
 
 test("a package that does not exist is not found", async () => {
@@ -78,6 +92,7 @@ test.each(["9.9.9", "created", "constructor"])(
     expect(await lookup(registry, [dependency("left-pad", version)])).toEqual([
       NOT_FOUND,
     ]);
+    expect(registry.requests).toEqual(["GET /left-pad"]);
   },
 );
 
@@ -89,6 +104,7 @@ test("without a version it only tells that the package exists", async () => {
   expect(
     await lookup(registry, [dependency("left-pad"), dependency("timeless")]),
   ).toEqual([found(null), found(null)]);
+  expect(registry.requests).toEqual(["GET /left-pad", "GET /timeless"]);
 });
 
 test("a name with a scope is encoded", async () => {
@@ -96,7 +112,10 @@ test("a name with a scope is encoded", async () => {
   expect(await lookup(registry, [dependency("@types/node", "1.3.0")])).toEqual([
     found(DATE),
   ]);
-  expect(registry.requests).toEqual(["GET /%40types%2Fnode"]);
+  expect(registry.requests).toEqual([
+    "GET /%40types%2Fnode",
+    post("@types/node", "1.3.0"),
+  ]);
 });
 
 test.each([
@@ -159,10 +178,16 @@ test("there is one answer for each dependency, in the same order", async () => {
       dependency("a", "1.3.0"),
     ]),
   ).toEqual([found(OLD_DATE), NOT_FOUND, found(DATE)]);
-  expect(registry.requests).toEqual(["GET /c", "GET /b", "GET /a"]);
+  expect(registry.requests).toEqual([
+    "GET /c",
+    post("c", "1.0.0"),
+    "GET /b",
+    "GET /a",
+    post("a", "1.3.0"),
+  ]);
 });
 
-test("a package is asked for only once", async () => {
+test("two versions of a package are one GET and two POST", async () => {
   const registry = await startFakeRegistry({ "left-pad": LEFT_PAD });
   expect(
     await lookup(registry, [
@@ -170,7 +195,11 @@ test("a package is asked for only once", async () => {
       dependency("left-pad", "1.3.0"),
     ]),
   ).toEqual([found(OLD_DATE), found(DATE)]);
-  expect(registry.requests).toEqual(["GET /left-pad"]);
+  expect(registry.requests).toEqual([
+    "GET /left-pad",
+    post("left-pad", "1.0.0"),
+    post("left-pad", "1.3.0"),
+  ]);
 });
 
 test("a local dependency throws before anything is asked", async () => {
@@ -264,4 +293,131 @@ test.each<[NonNullable<Answer["failure"]>, Error | undefined]>([
   expect(registry.requests).toEqual(["GET /left-pad"]);
   expect(error).toBe(signal.reason);
   expect(error).toHaveProperty("name", reason ? "Error" : "AbortError");
+});
+
+/** A registry with left-pad and this answer for its advisories. */
+function withAdvisories(answer: Answer): Promise<FakeRegistry> {
+  return startFakeRegistry({ "left-pad": LEFT_PAD }, { "left-pad": answer });
+}
+
+test("the vulnerabilities are the addresses, in the order of the answer", async () => {
+  const registry = await startFakeRegistry(
+    { a: LEFT_PAD, b: LEFT_PAD },
+    {
+      a: {
+        body: {
+          other: [{ id: 3, url: `${URL_A.slice(0, -1)}x` }],
+          a: [
+            { id: 1, url: URL_A },
+            { id: 2, url: URL_B },
+          ],
+        },
+      },
+    },
+  );
+  expect(
+    await lookup(registry, [
+      dependency("a", "1.3.0"),
+      dependency("b", "1.3.0"),
+    ]),
+  ).toEqual([found(DATE, [URL_A, URL_B]), found(DATE)]);
+});
+
+test.each<[unknown, string]>([
+  [{ id: 7, url: `${URL_A}\n` }, "advisory 7"],
+  [{ id: 7, url: ` ${URL_A}` }, "advisory 7"],
+  [{ id: 7, url: `${URL_A}-35jh` }, "advisory 7"],
+  [{ id: 7, url: URL_A.slice(0, -5) }, "advisory 7"],
+  [{ id: 7, url: URL_A.slice(0, -1) }, "advisory 7"],
+  [{ id: 7, url: URL_A.toUpperCase() }, "advisory 7"],
+  [{ id: 7, url: URL_A.replace("6jhm", "6JHM") }, "advisory 7"],
+  [{ id: 7, url: URL_A.replace("6jhm", "6j_m") }, "advisory 7"],
+  [{ id: 7, url: URL_A.replace("https", "http") }, "advisory 7"],
+  [{ id: 7, url: URL_A.replace("github.com", "githubxcom") }, "advisory 7"],
+  [{ id: 7, url: URL_A.replace("GHSA", "CVE") }, "advisory 7"],
+  [{ id: 7, url: [URL_A] }, "advisory 7"],
+  [{ id: 7 }, "advisory 7"],
+  [{ id: "7", url: "x" }, "an advisory"],
+  [{ id: 7.5 }, "an advisory"],
+  [{ id: 2 ** 53 }, "an advisory"],
+  [{}, "an advisory"],
+  [null, "an advisory"],
+  [URL_A, "an advisory"],
+  [[URL_A], "an advisory"],
+])(
+  "an advisory with a strange address is not copied: %j",
+  async (raw, text) => {
+    // The one after it still counts.
+    const body = { "left-pad": [raw, { id: 1, url: URL_B }] };
+    const registry = await withAdvisories({ body });
+    expect(await lookup(registry, [dependency("left-pad", "1.3.0")])).toEqual([
+      found(DATE, [text, URL_B]),
+    ]);
+  },
+);
+
+test("a package named as a key every object inherits has no advisories", async () => {
+  const registry = await startFakeRegistry({ constructor: LEFT_PAD });
+  expect(await lookup(registry, [dependency("constructor", "1.3.0")])).toEqual([
+    found(DATE),
+  ]);
+  expect(registry.requests).toHaveLength(2);
+});
+
+test.each([500, 404, 204])(
+  "a status %i for the advisories throws",
+  async (status) => {
+    const registry = await withAdvisories({
+      status,
+      body: status === 204 ? "" : {},
+    });
+    expect((await failure(registry)).message).toBe(
+      `the registry answered ${String(status)} for the advisories of left-pad`,
+    );
+  },
+);
+
+test.each<[string, unknown]>([
+  ["not JSON", "<html>"],
+  ["null", "null"],
+  ["a list", []],
+  ["an object as the list", { "left-pad": { id: 1 } }],
+  ["null as the list", { "left-pad": null }],
+])("advisories of another shape throw: %s", async (_, body) => {
+  const registry = await withAdvisories({ body });
+  expect((await failure(registry)).message).toBe(
+    "the registry sent an answer it should not for the advisories of left-pad",
+  );
+});
+
+test("advisories that are cut throw", async () => {
+  const registry = await withAdvisories({ body: {}, failure: "cut" });
+  expect((await failure(registry)).message).toBe(unreachable(registry));
+});
+
+test("a redirection of the advisories is not followed", async () => {
+  const other = await startFakeRegistry();
+  const registry = await withAdvisories({
+    status: 307,
+    headers: { location: `${other.url}${ADVISORIES_PATH}` },
+  });
+  expect((await failure(registry)).message).toBe(unreachable(registry));
+  expect(other.requests).toEqual([]);
+});
+
+test("the signal stops the advisories, with its own error", async () => {
+  const registry = await withAdvisories({ failure: "silent" });
+  const controller = new AbortController();
+  const result = lookup(
+    registry,
+    [dependency("left-pad", "1.3.0"), dependency("next")],
+    controller.signal,
+  ).catch((error: unknown) => error);
+  await vi.waitFor(() => {
+    expect(registry.requests).toHaveLength(2);
+  });
+  const reason = new Error("time is up");
+  controller.abort(reason);
+  expect(await result).toBe(reason);
+  expect(registry.requests).toHaveLength(2);
 });

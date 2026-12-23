@@ -1,8 +1,8 @@
 // The adapter of a repository written in TypeScript or JavaScript that uses
 // npm or pnpm. It gives the usual groups of paths, the markers of tests and
 // of exceptions, the commands that the scripts of the root package.json
-// declare, and the command that runs only the tests related to a change when
-// the repository uses Vitest.
+// declare, the command that runs only the tests related to a change when the
+// repository uses Vitest, and the source of its dependencies.
 
 import type {
   CommandName,
@@ -10,6 +10,8 @@ import type {
   PathGroup,
 } from "../core/config/index.js";
 import type { Adapter, ReadFile } from "../core/extensions/index.js";
+import { declaredDependencies } from "./npm-files.js";
+import { createNpmLookup } from "./npm-registry.js";
 
 const ENDINGS = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
 
@@ -120,35 +122,46 @@ function packageManager(read: ReadFile): "npm" | "pnpm" | null {
   return null;
 }
 
-export const typescript: Adapter = {
-  name: "typescript",
-  defaults(read) {
-    const commands: Partial<Record<CommandName, string[]>> = {};
-    const manager = packageManager(read);
-    if (manager === null) {
-      return { commands, paths: paths(), markers: markers() };
-    }
-
-    const manifest = readManifest(read);
-    const scripts = fields(manifest.scripts);
-    for (const [command, script] of SCRIPTS) {
-      if (typeof scripts[script] === "string") {
-        commands[command] = [manager, "run", script];
+/** `registry` is an address without a slash at the end. */
+export function createTypescript({
+  registry = "https://registry.npmjs.org",
+}: { registry?: string } = {}): Adapter {
+  return {
+    name: "typescript",
+    defaults(read) {
+      const commands: Partial<Record<CommandName, string[]>> = {};
+      const manager = packageManager(read);
+      if (manager === null) {
+        return { commands, paths: paths(), markers: markers() };
       }
-    }
-    const usesVitest = [manifest.devDependencies, manifest.dependencies].some(
-      (list) => Object.hasOwn(fields(list), "vitest"),
-    );
-    if (usesVitest) {
-      commands.testRelated = [
-        ...RUNNERS[manager],
-        "vitest",
-        "related",
-        "--run",
-        "--passWithNoTests",
-        "{files}",
-      ];
-    }
-    return { commands, paths: paths(), markers: markers() };
-  },
-};
+
+      const manifest = readManifest(read);
+      const scripts = fields(manifest.scripts);
+      for (const [command, script] of SCRIPTS) {
+        if (typeof scripts[script] === "string") {
+          commands[command] = [manager, "run", script];
+        }
+      }
+      const usesVitest = [manifest.devDependencies, manifest.dependencies].some(
+        (list) => Object.hasOwn(fields(list), "vitest"),
+      );
+      if (usesVitest) {
+        commands.testRelated = [
+          ...RUNNERS[manager],
+          "vitest",
+          "related",
+          "--run",
+          "--passWithNoTests",
+          "{files}",
+        ];
+      }
+      return { commands, paths: paths(), markers: markers() };
+    },
+    dependencies: {
+      declared: declaredDependencies,
+      lookup: createNpmLookup(registry),
+    },
+  };
+}
+
+export const typescript = createTypescript();

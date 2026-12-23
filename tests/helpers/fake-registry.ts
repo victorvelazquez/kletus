@@ -1,7 +1,10 @@
 // A stand-in for the registry of npm, on this machine: no test uses the
-// network. It has the packages it is given and answers 404 for the others.
+// network. It has the packages it is given and answers 404 for the others. It
+// has the advisories it is given, by package, and answers `{}` for the others.
 
 import { createServer } from "node:http";
+import { text as readText } from "node:stream/consumers";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { onTestFinished } from "vitest";
 
@@ -20,27 +23,53 @@ export interface Answer {
 
 export interface FakeRegistry {
   url: string;
-  /** What it received, in order: `GET /left-pad`. */
+  /** What it received, in order: `GET /left-pad`, or `POST <path> <body>`. */
   requests: string[];
   /** The `accept` header of each request. */
   accepts: (string | undefined)[];
+  /** The `content-type` header of each `POST`. */
+  contentTypes: (string | undefined)[];
   stop(): Promise<void>;
 }
+
+export const ADVISORIES_PATH = "/-/npm/v1/security/advisories/bulk";
 
 /** Starts a registry on a free port. It stops when the test finishes. */
 export async function startFakeRegistry(
   packages: Record<string, Answer> = {},
+  advisories: Record<string, Answer> = {},
 ): Promise<FakeRegistry> {
   const requests: string[] = [];
   const accepts: (string | undefined)[] = [];
-  const server = createServer((request, response) => {
+  const contentTypes: (string | undefined)[] = [];
+
+  const answerTo = (path: string, sent: string | null): Answer => {
+    if (sent === null) {
+      const name = decodeURIComponent(path.slice(1));
+      return Object.hasOwn(packages, name)
+        ? (packages[name] ?? {})
+        : { status: 404, body: { error: "Not found" } };
+    }
+    if (path !== ADVISORIES_PATH) return { status: 404 };
+    const [name = ""] = Object.keys(JSON.parse(sent) as object);
+    return Object.hasOwn(advisories, name)
+      ? (advisories[name] ?? {})
+      : { body: {} };
+  };
+
+  const respond = async (
+    request: IncomingMessage,
+    response: ServerResponse,
+  ): Promise<void> => {
     const path = request.url ?? "";
-    requests.push(`${request.method ?? ""} ${path}`);
+    const isPost = request.method === "POST";
+    const sent = isPost ? await readText(request) : null;
+    requests.push(
+      `${request.method ?? ""} ${path}${sent === null ? "" : ` ${sent}`}`,
+    );
     accepts.push(request.headers.accept);
-    const name = decodeURIComponent(path.slice(1));
-    const answer: Answer = Object.hasOwn(packages, name)
-      ? (packages[name] ?? {})
-      : { status: 404, body: { error: "Not found" } };
+    if (isPost) contentTypes.push(request.headers["content-type"]);
+    const answer = answerTo(path, sent);
     if (answer.failure === "silent") return;
     const { body = "" } = answer;
     response.writeHead(answer.status ?? 200, answer.headers);
@@ -52,6 +81,9 @@ export async function startFakeRegistry(
     response.write(text, () => {
       if (answer.failure === "cut") response.destroy();
     });
+  };
+  const server = createServer((request, response) => {
+    void respond(request, response);
   });
   await new Promise<void>((resolve) => {
     server.listen(0, "127.0.0.1", resolve);
@@ -70,6 +102,7 @@ export async function startFakeRegistry(
     url: `http://127.0.0.1:${String(port)}`,
     requests,
     accepts,
+    contentTypes,
     stop,
   };
 }

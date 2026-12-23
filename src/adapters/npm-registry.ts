@@ -1,6 +1,8 @@
-// Asks the registry of npm whether a package and a version exist, and since
-// when. Only the name goes out. Whatever is not a clear answer throws: a
-// failure to ask never counts as a package that does not exist.
+// Asks the registry of npm whether a package and a version exist, since when,
+// and which known vulnerabilities the version has. Only the name and the
+// version go out. Whatever is not a clear answer throws: a failure to ask
+// never counts as a package that does not exist, nor as one without
+// vulnerabilities.
 
 import type {
   Dependency,
@@ -16,6 +18,12 @@ interface Package {
   time: unknown;
 }
 
+const ADVISORIES = "/-/npm/v1/security/advisories/bulk";
+
+/** The only address of an advisory that is copied: it ends in a message. */
+const ADVISORY_URL =
+  /^https:\/\/github\.com\/advisories\/GHSA(?:-[0-9a-z]{4}){3}$/;
+
 const MAX_NAME_LENGTH = 214;
 
 /** Old packages have capitals. The name goes in a URL: nothing else fits. */
@@ -30,19 +38,36 @@ function isValidName(name: string): boolean {
   return name.length <= MAX_NAME_LENGTH && NAME.test(name);
 }
 
-function badAnswer(name: string): Error {
-  return new Error(`the registry sent an answer it should not for ${name}`);
+function badStatus(status: number, subject: string): Error {
+  return new Error(`the registry answered ${String(status)} for ${subject}`);
+}
+
+function badAnswer(subject: string): Error {
+  return new Error(`the registry sent an answer it should not for ${subject}`);
+}
+
+/** The body as an object; what is not one is no answer. */
+function parseObject(body: string, subject: string): Fields {
+  let root: unknown;
+  try {
+    root = JSON.parse(body);
+  } catch {
+    throw badAnswer(subject);
+  }
+  if (!isObject(root)) throw badAnswer(subject);
+  return root;
 }
 
 /** The status and the whole body: a body that is cut is no answer. */
-async function get(
+async function ask(
   registry: string,
-  name: string,
+  path: string,
+  request: RequestInit,
   signal: AbortSignal,
 ): Promise<{ status: number; body: string }> {
   try {
-    const response = await fetch(`${registry}/${encodeURIComponent(name)}`, {
-      headers: { accept: "application/json" },
+    const response = await fetch(`${registry}${path}`, {
+      ...request,
       redirect: "error",
       signal,
     });
@@ -63,21 +88,61 @@ async function findPackage(
   name: string,
   signal: AbortSignal,
 ): Promise<Package | null> {
-  const { status, body } = await get(registry, name, signal);
+  const { status, body } = await ask(
+    registry,
+    `/${encodeURIComponent(name)}`,
+    { headers: { accept: "application/json" } },
+    signal,
+  );
   if (status === 404) return null;
-  if (status !== 200) {
-    throw new Error(`the registry answered ${String(status)} for ${name}`);
-  }
-  let root: unknown;
-  try {
-    root = JSON.parse(body);
-  } catch {
-    throw badAnswer(name);
-  }
-  if (!isObject(root) || !isObject(root.versions)) throw badAnswer(name);
-  return { versions: root.versions, time: root.time };
+  if (status !== 200) throw badStatus(status, name);
+  const { versions, time } = parseObject(body, name);
+  if (!isObject(versions)) throw badAnswer(name);
+  return { versions, time };
 }
 
+/** What an advisory says in a message: never a text the registry chooses. */
+function advisoryText(advisory: unknown): string {
+  if (isObject(advisory)) {
+    const { id, url } = advisory;
+    if (typeof url === "string" && ADVISORY_URL.test(url)) return url;
+    if (Number.isSafeInteger(id)) return `advisory ${String(id)}`;
+  }
+  return "an advisory";
+}
+
+/** The known vulnerabilities of a version that exists. */
+async function findVulnerabilities(
+  registry: string,
+  name: string,
+  version: string,
+  signal: AbortSignal,
+): Promise<string[]> {
+  const subject = `the advisories of ${name}`;
+  const { status, body } = await ask(
+    registry,
+    ADVISORIES,
+    {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ [name]: [version] }),
+    },
+    signal,
+  );
+  // A 404 here is not a package without advisories: that one gives 200.
+  if (status !== 200) throw badStatus(status, subject);
+  const root = parseObject(body, subject);
+  // A package may have the name of a key every object inherits.
+  if (!Object.hasOwn(root, name)) return [];
+  const advisories = root[name];
+  if (!Array.isArray(advisories)) throw badAnswer(subject);
+  return advisories.map(advisoryText);
+}
+
+/** What the package tells, still without the vulnerabilities. */
 function factsOf(
   { name, version }: Dependency,
   found: Package | null,
@@ -115,7 +180,16 @@ export function createNpmLookup(registry: string): DependencySource["lookup"] {
           : null;
         packages.set(name, found);
       }
-      facts.push(factsOf(dependency, found));
+      const fact = factsOf(dependency, found);
+      if (fact.found && dependency.version !== null) {
+        fact.vulnerabilities = await findVulnerabilities(
+          registry,
+          name,
+          dependency.version,
+          signal,
+        );
+      }
+      facts.push(fact);
     }
     return facts;
   };
