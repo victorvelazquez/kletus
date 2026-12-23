@@ -408,7 +408,7 @@ test.each(ELSEWHERE)("%s has no version in pnpm-lock.yaml", (specifier) => {
   ]);
 });
 
-test("a folder of pnpm-lock.yaml gives its three sections, in order", () => {
+test("a folder of pnpm-lock.yaml gives its five sections, in order", () => {
   const section = (name: string) =>
     `{ ${name}: { specifier: 1.0.0, version: 1.0.0 } }`;
   expect(
@@ -416,11 +416,87 @@ test("a folder of pnpm-lock.yaml gives its three sections, in order", () => {
       importers(
         `{ .: { optionalDependencies: ${section("o")}, ` +
           `devDependencies: ${section("d")}, ` +
+          `packageManagerDependencies: ${section("m")}, ` +
           `configDependencies: ${section("c")}, ` +
           `dependencies: ${section("p")} } }`,
       ),
     ),
-  ).toEqual(["p", "d", "o"].map((name) => dependency(name, "1.0.0", "1.0.0")));
+  ).toEqual(
+    ["p", "d", "o", "c", "m"].map((name) => dependency(name, "1.0.0", "1.0.0")),
+  );
+});
+
+/** What pnpm 12 writes first when the repository sets pnpm and its packages. */
+const PNPM_OWN = `---
+lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    configDependencies:
+      is-number:
+        specifier: 7.0.0
+        version: 7.0.0
+    packageManagerDependencies:
+      pnpm:
+        specifier: ^12.0.0
+        version: 12.30.1
+
+packages:
+
+  '@pnpm/exe.linux-x64@12.30.1':
+    resolution: {integrity: sha512-example}
+
+---
+`;
+
+const OWN = [
+  dependency("is-number", "7.0.0", "7.0.0"),
+  dependency("pnpm", "^12.0.0", "12.30.1"),
+];
+
+test("a pnpm-lock.yaml with two documents gives what the two declare", () => {
+  expect(pnpm(PNPM_OWN + PNPM_WORKSPACE)).toEqual([
+    ...OWN,
+    ...(pnpm(PNPM_WORKSPACE) as unknown[]),
+  ]);
+});
+
+test("each document of pnpm-lock.yaml is read, wherever it is", () => {
+  const list = (name: string) =>
+    importers(
+      `{ .: { dependencies: { ${name}: { specifier: 1.0.0, version: 1.0.0 } } } }`,
+    );
+  expect(pnpm(`${list("a")}${PNPM_OWN}${list("b")}`)).toEqual([
+    dependency("a", "1.0.0", "1.0.0"),
+    ...OWN,
+    dependency("b", "1.0.0", "1.0.0"),
+  ]);
+});
+
+test("an empty document of pnpm-lock.yaml declares nothing", () => {
+  // What `pnpm add --config` writes in a repository without a lockfile.
+  expect(pnpm(PNPM_OWN)).toEqual(OWN);
+  expect(pnpm(`---\n${PNPM_OWN}`)).toEqual(OWN);
+});
+
+test("a lone carriage return ends a line of pnpm-lock.yaml", () => {
+  const entry = (name: string) =>
+    `      ${name}: { specifier: 1.0.0, version: 1.0.0 }`;
+  const text =
+    `\n  .:\n    dependencies:\n${entry("a")}\n` +
+    `      # x\r${entry("b")}\r      # y\r${entry("c")}`;
+  expect(pnpm(importers(text))).toEqual(
+    ["a", "b", "c"].map((name) => dependency(name, "1.0.0", "1.0.0")),
+  );
+});
+
+test("a package.json has no sections of pnpm", () => {
+  const text = JSON.stringify({
+    configDependencies: { a: "1.0.0" },
+    packageManagerDependencies: { b: "1.0.0" },
+  });
+  expect(declaredDependencies("package.json", text)).toEqual([]);
 });
 
 test.each(["{ .: {} }", "\n  .:", "{}"])(
@@ -464,7 +540,20 @@ test.each([
   ["no version", "importers: {}", ONLY_9],
   ["broken YAML", "a: [", NOT_YAML],
   ["a repeated key", "a: 1\na: 2", NOT_YAML],
-  ["two documents", `${importers("{}")}---\n${importers("{}")}`, NOT_YAML],
+  ...[
+    ["broken YAML", "a: [", NOT_YAML],
+    ["too many aliases", `x: &a 1\ny: [${"*a, ".repeat(200)}]`, NOT_YAML],
+    ["a broken nothing", "&a &b", NOT_YAML],
+    ["a text", "just text", NOT_OBJECT],
+    ["a false", "false", NOT_OBJECT],
+    ["another version", "lockfileVersion: '6.0'\nimporters: {}", ONLY_9],
+    ["no importers", "lockfileVersion: '9.0'", NO_IMPORTERS],
+  ].flatMap(([name = "", text = "", message = ""]) => [
+    [`${name} first`, `---\n${text}\n---\n${importers("{}")}`, message],
+    [`${name} last`, `${importers("{}")}---\n${text}`, message],
+  ]),
+  ["only a comment", "# nothing", NOT_OBJECT],
+  ["only empty documents", "---\n---\n", NOT_OBJECT],
   ["too many aliases", `x: &a 1\ny: [${"*a, ".repeat(200)}]`, NOT_YAML],
   ["a text", "just text", NOT_OBJECT],
   ["nothing", "", NOT_OBJECT],

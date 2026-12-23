@@ -3,7 +3,7 @@
 // text comes from the change, so whoever is judged writes it: a file that should
 // be readable and is broken throws, and never counts as one without dependencies.
 
-import { parse } from "yaml";
+import { parseAllDocuments } from "yaml";
 import type { Dependency } from "../core/extensions/index.js";
 
 type Fields = Record<string, unknown>;
@@ -13,6 +13,13 @@ type Wanted = readonly [name: string, spec: string];
 
 /** peerDependencies is not here: it does not say what the repository installs. */
 const SECTIONS = ["dependencies", "devDependencies", "optionalDependencies"];
+
+/** pnpm adds two: the packages that configure it, and pnpm itself. */
+const PNPM_SECTIONS = [
+  ...SECTIONS,
+  "configDependencies",
+  "packageManagerDependencies",
+];
 
 const LOCAL_PREFIXES = ["workspace:", "file:", "link:"];
 
@@ -26,37 +33,57 @@ function isObject(value: unknown): value is Fields {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parseObject(
+/** The documents of a file, one or more: each of them has to be an object. */
+function parseObjects(
   path: string,
   format: "JSON" | "YAML",
-  read: () => unknown,
-): Fields {
-  let root: unknown;
+  read: () => unknown[],
+): Fields[] {
+  let roots: unknown[];
   try {
-    root = read();
+    roots = read();
   } catch {
     throw new Error(`${path}: is not valid ${format}`);
   }
-  if (!isObject(root)) {
+  if (roots.length === 0 || !roots.every(isObject)) {
     throw new Error(`${path}: is not an object`);
   }
-  return root;
+  return roots;
 }
 
 function parseJson(path: string, text: string): Fields {
-  return parseObject(path, "JSON", () => JSON.parse(text) as unknown);
+  const read = () => [JSON.parse(text) as unknown];
+  return parseObjects(path, "JSON", read)[0] as Fields;
+}
+
+function parseYaml(path: string, text: string): Fields[] {
+  // For pnpm a lone carriage return ends a line, also in a comment. For `yaml`
+  // it does not, and what comes after it would be lost.
+  const lines = text.replace(/\r\n?/g, "\n");
+  return parseObjects(path, "YAML", () =>
+    // pnpm obeys the merge key, `<<`: without the option, what it brings is lost.
+    parseAllDocuments(lines, { merge: true })
+      .map((document) => {
+        // Unlike `parse`, this keeps the errors in the document.
+        if (document.errors.length > 0) throw new Error("broken");
+        return document.toJS() as unknown;
+      })
+      // `pnpm add --config` ends a new lockfile with an empty document.
+      .filter((root) => root !== null),
+  );
 }
 
 /**
- * What the three sections of a manifest, or of a folder of a lockfile, hold.
+ * What the sections of a manifest, or of a folder of a lockfile, hold.
  * `read` gives null for an entry that is broken.
  */
 function entries<T>(
   path: string,
   manifest: Fields,
+  sections: readonly string[],
   read: (name: string, entry: unknown) => T | null,
 ): T[] {
-  return SECTIONS.flatMap((section) => {
+  return sections.flatMap((section) => {
     const list = Object.hasOwn(manifest, section) ? manifest[section] : {};
     const broken = `${path}: ${section} is not a list of dependencies`;
     if (!isObject(list)) {
@@ -73,7 +100,7 @@ function entries<T>(
 }
 
 function wanted(path: string, manifest: Fields): Wanted[] {
-  return entries(path, manifest, (name, spec) =>
+  return entries(path, manifest, SECTIONS, (name, spec) =>
     typeof spec === "string" ? [name, spec] : null,
   );
 }
@@ -139,23 +166,27 @@ function pnpmDependency(name: string, entry: unknown): Dependency | null {
   return dependency([name, specifier], exact, LINKED_VERSION.test(version));
 }
 
+/**
+ * pnpm 11 and later can put two documents in the file: the first has pnpm itself
+ * and the packages that configure it, and the second, what the repository
+ * installs. All of them are read in the same way, so that nothing is in a place
+ * where nobody looks.
+ */
 function readPnpmLockfile(path: string, text: string): Dependency[] {
-  // pnpm obeys the merge key, `<<`: without the option, what it brings is lost.
-  const { lockfileVersion, importers } = parseObject(path, "YAML", () =>
-    parse(text, { merge: true }),
-  );
-  if (lockfileVersion !== "9.0") {
-    throw new Error(`${path}: only lockfile version 9.0 is read`);
-  }
-  if (!isObject(importers)) {
-    throw new Error(`${path}: importers is not an object`);
-  }
-  return Object.values(importers).flatMap((folder) => {
-    if (folder === null) return [];
-    if (!isObject(folder)) {
-      throw new Error(`${path}: a folder of importers is not an object`);
+  return parseYaml(path, text).flatMap(({ lockfileVersion, importers }) => {
+    if (lockfileVersion !== "9.0") {
+      throw new Error(`${path}: only lockfile version 9.0 is read`);
     }
-    return entries(path, folder, pnpmDependency);
+    if (!isObject(importers)) {
+      throw new Error(`${path}: importers is not an object`);
+    }
+    return Object.values(importers).flatMap((folder) => {
+      if (folder === null) return [];
+      if (!isObject(folder)) {
+        throw new Error(`${path}: a folder of importers is not an object`);
+      }
+      return entries(path, folder, PNPM_SECTIONS, pnpmDependency);
+    });
   });
 }
 
