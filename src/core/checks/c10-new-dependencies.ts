@@ -17,6 +17,8 @@ const DAY_MS = 86_400_000;
 interface Added {
   path: string;
   dependency: Dependency;
+  /** The file is a lockfile: it says what gets installed. */
+  isLocked: boolean;
 }
 
 function isSame(a: Dependency, b: Dependency): boolean {
@@ -39,10 +41,12 @@ function byNameAndVersion(a: Dependency, b: Dependency): number {
 }
 
 /**
- * What to ask: one dependency for each name and version. A name that some file
- * declares as local is code of the repository, and is not asked for, unless a
- * lockfile fixes something else for it, such as another package. One without
- * a version takes those that the change adds for that name and that same spec,
+ * What to ask: one dependency for each name and version. A local one is code
+ * of the repository, and is not asked for. Neither is what a manifest asks for
+ * with a name that a lockfile declares as local, `linked`: a package can ask
+ * for the range or the exact version of another one of the repository. That
+ * another manifest says so is not enough, since any file can. One without a
+ * version takes those that the change adds for that name and that same spec,
  * such as the one a lockfile gives to the range of a manifest; if there are
  * none, those that the files already had for them. The version of another spec
  * says nothing: a URL and a version are two packages. Neither does any other
@@ -51,12 +55,12 @@ function byNameAndVersion(a: Dependency, b: Dependency): number {
 function questions(
   added: readonly Added[],
   current: readonly Dependency[],
+  linked: ReadonlySet<string>,
 ): Dependency[] {
   const asked = new Map<string, Dependency>();
-  for (const { dependency } of added) {
-    const { name, spec, version, locked } = dependency;
-    const local = current.some((other) => other.local && other.name === name);
-    if (local && locked === null) continue;
+  for (const { dependency, isLocked } of added) {
+    const { name, spec, version, locked, local } = dependency;
+    if (local || (linked.has(name) && !isLocked)) continue;
     let options = [dependency];
     if (version === null && locked === null) {
       const known = added.some(
@@ -112,6 +116,7 @@ export function createNewDependencies(
       const readToday: ReadFile = (path) => readWorktreeFile(root, path);
       const added: Added[] = [];
       const current: Dependency[] = [];
+      const linked = new Set<string>();
       for (const { path, oldPath } of files) {
         const today = source.declared(
           path,
@@ -124,14 +129,16 @@ export function createNewDependencies(
         const text = readBefore(old);
         const before =
           text === null ? [] : (source.declared(old, text, readBefore) ?? []);
+        const isLocked = groupsOf(path, { lockfiles }).length > 0;
         for (const dependency of today) {
+          if (isLocked && dependency.local) linked.add(dependency.name);
           if (!before.some((had) => isSame(had, dependency))) {
-            added.push({ path, dependency });
+            added.push({ path, dependency, isLocked });
           }
         }
       }
 
-      const asked = questions(added, current);
+      const asked = questions(added, current, linked);
       if (asked.length === 0) return { status: "pass" };
       const facts = await source.lookup(asked, signal);
       if (facts.length !== asked.length) {
