@@ -166,6 +166,7 @@ test.each([
   ["package.json", "manifests"],
   ["pnpm-workspace.yaml", "manifests"],
   ["package-lock.json", "lockfiles"],
+  ["npm-shrinkwrap.json", "lockfiles"],
   ["pnpm-lock.yaml", "lockfiles"],
   ["tsconfig.json", "toolConfig"],
   ["tsconfig.build.json", "toolConfig"],
@@ -214,8 +215,9 @@ const EXACT: [groups: string[], paths: string][] = [
   [["manifests"], "package.json pnpm-workspace.yaml"],
   [[], "package.json5 xpackage.json package.yaml packages.json"],
   [[], "pnpm-workspace.yml pnpm-workspace.yaml.bak xpnpm-workspace.yaml"],
-  [["lockfiles"], "package-lock.json pnpm-lock.yaml"],
+  [["lockfiles"], "package-lock.json npm-shrinkwrap.json pnpm-lock.yaml"],
   [[], "package-lock.json.bak xpackage-lock.json package-lock.yaml"],
+  [[], "npm-shrinkwrap.json.bak xnpm-shrinkwrap.json npm-shrinkwrap.yaml"],
   [[], "pnpm-lock.yml pnpm-lock.yaml.bak xpnpm-lock.yaml yarn.lock"],
   [["toolConfig"], "tsconfig.json tsconfig.build.json turbo.json"],
   [["toolConfig"], ".eslintrc .eslintrc.json .prettierrc .prettierrc.json"],
@@ -386,7 +388,7 @@ test.each(["pnpm-lock.yaml", "package-lock.json", "package.json"])(
 test("every pattern of the adapter is valid", () => {
   const patterns = Object.values(typescript.defaults(reader({})).paths).flat();
 
-  expect(patterns).toHaveLength(41);
+  expect(patterns).toHaveLength(42);
   expect(patterns.filter((pattern) => !isValidPattern(pattern))).toEqual([]);
 });
 

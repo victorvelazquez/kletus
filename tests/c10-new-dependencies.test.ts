@@ -528,6 +528,25 @@ test.each<[string, Partial<DependencySource>, string]>([
   ]);
 });
 
+test("the source reads the other files as they were with each text", async () => {
+  const repo = createRepo(
+    "deps.txt: a 1 1.0.0 | side.txt: old",
+    "deps.txt: a 1 2.0.0 | side.txt: new",
+  );
+  const seen: unknown[] = [];
+  const reads: Partial<DependencySource> = {
+    declared: (_path, text, read) => {
+      seen.push([text, read("side.txt"), read("none.txt")]);
+      return [];
+    },
+  };
+  await run(context(repo, Object.assign(new FakeSource(), reads)));
+  expect(seen).toEqual([
+    ["a 1 2.0.0\n", "new\n", null],
+    ["a 1 1.0.0\n", "old\n", null],
+  ]);
+});
+
 test("it runs at levels 1 to 3, with 120 seconds and the real clock", async () => {
   expect(newDependencies.timeoutMs).toBe(120_000);
   const published = new Date(Date.now() - DAY_MS).toISOString();

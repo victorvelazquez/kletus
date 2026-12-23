@@ -30,7 +30,11 @@ function paths(): Partial<Record<PathGroup, string[]>> {
     ],
     snapshots: ["**/__snapshots__/**", "**/*.snap"],
     manifests: ["**/package.json", "**/pnpm-workspace.yaml"],
-    lockfiles: ["**/package-lock.json", "**/pnpm-lock.yaml"],
+    lockfiles: [
+      "**/package-lock.json",
+      "**/npm-shrinkwrap.json",
+      "**/pnpm-lock.yaml",
+    ],
     toolConfig: [
       "**/tsconfig*.json",
       "**/eslint.config.*",

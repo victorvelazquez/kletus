@@ -40,8 +40,11 @@ export interface DependencyFacts {
 }
 
 export interface DependencySource {
-  /** The dependencies a file declares; null when the adapter does not read it. */
-  declared(path: string, text: string): Dependency[] | null;
+  /**
+   * The dependencies a file declares; null when the adapter does not read it.
+   * `read` gives the other files of the repository, as they were with that text.
+   */
+  declared(path: string, text: string, read: ReadFile): Dependency[] | null;
   /** One answer for each dependency, in the same order. */
   lookup(
     dependencies: readonly Dependency[],
