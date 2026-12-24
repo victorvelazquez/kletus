@@ -179,6 +179,16 @@ test("the name of the branch is the one that is given, also on another branch", 
   expect(statuses(await gate(repo, "other"))).toEqual(["C03 fail", "C27 fail"]);
 });
 
+test("an empty name of the branch is not replaced by the current branch", async () => {
+  const repo = createRepo(config(["C03", "C27"]));
+  repo.git("switch", "--quiet", "--create", "fix-t1");
+  expect((await gate(repo, "fix-t1")).result).toBe("pass");
+
+  const report = await gate(repo, "");
+  expect(statuses(report)).toEqual(["C03 fail", "C27 fail"]);
+  expect(report.result).toBe("blocked");
+});
+
 const DIRTY: [string, (repo: FixtureRepo) => void, string][] = [
   [
     "a file that is not tracked",
