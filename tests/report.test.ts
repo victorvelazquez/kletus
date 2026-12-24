@@ -52,6 +52,7 @@ const EXAMPLE_JSON = `{
     "commit": "3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1",
     "mergeBase": "3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1"
   },
+  "head": null,
   "config": "base",
   "risk": {
     "level": 2,
@@ -209,6 +210,7 @@ test("the report carries every check and the findings in their order", () => {
     result: "incomplete",
     error: null,
     base: BASE,
+    head: null,
     config: "worktree",
     risk: TWO_SIGNALS,
     notApplicable: [],
@@ -249,6 +251,7 @@ test("a command that could not start gives an incomplete report", () => {
     result: "incomplete",
     error: { kind: "internal", messages: ["first", "second"] },
     base: null,
+    head: null,
     config: null,
     risk: null,
     notApplicable: [],
@@ -271,7 +274,7 @@ test("the report lists the checks declared not applicable, as the repository lis
   declared.push("C01");
 
   expect(built.notApplicable).toEqual(["C05", "C99"]);
-  expect(Object.keys(built).slice(6, 9)).toEqual([
+  expect(Object.keys(built).slice(7, 10)).toEqual([
     "risk",
     "notApplicable",
     "checks",
@@ -453,6 +456,31 @@ test("the text output of a command that could not start", () => {
       "Base: main (3f2a9c1)",
       "",
     ].join("\n"),
+  );
+});
+
+test("the text output of the gate names the command and the commit", () => {
+  const gate = buildReport({
+    command: "gate",
+    base: BASE,
+    head: "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a39281706",
+    config: "base",
+    risk: CODE,
+    notApplicable: [],
+    runs: [],
+  });
+
+  expect(renderText(gate)).toBe(
+    [
+      "kletus gate: pass",
+      "Base: upstream/main (3f2a9c1), configuration from the base branch",
+      "Commit: 9d8c7b6",
+      "Risk: level 1 (code)",
+      "",
+    ].join("\n"),
+  );
+  expect(renderText(failureReport("git", ["first"], undefined, "gate"))).toBe(
+    "kletus gate: incomplete\nError (git): first\n",
   );
 });
 

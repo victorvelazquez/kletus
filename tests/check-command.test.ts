@@ -108,6 +108,7 @@ test("blocks a committed change above the limit", async () => {
     result: "blocked",
     error: null,
     base: { ref: "main", commit: main, mergeBase: main },
+    head: null,
     config: "base",
     risk: {
       level: 2,

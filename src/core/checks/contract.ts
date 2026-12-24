@@ -48,6 +48,11 @@ export interface CheckContext {
   base: Base;
   config: Config;
   change: Change;
+  /**
+   * The name of the branch of the change, when the command was given one. HEAD
+   * is not on a branch in CI. Without it, a check reads the current branch.
+   */
+  branch?: string;
   /** From the adapter the repository declares, when it brings one. */
   dependencies?: DependencySource;
 }
