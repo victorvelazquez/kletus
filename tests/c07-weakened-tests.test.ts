@@ -261,7 +261,8 @@ test.each<[string, () => FileChange]>([
   ["a skipped test in a comment", () => ending("", `// ${SKIPPED}`)],
   ["a skipped test outside the test files", () => unread("src/a.ts")],
   ["a skipped test in a snapshot", () => unread("a.snap")],
-  ["a skipped test in a binary test file", () => unread("b.test.ts", true)],
+  ["a binary snapshot", () => unread("a.snap", true)],
+  ["a binary file that is not a test", () => unread("src/a.ts", true)],
 ])("%s passes, with nothing to say", async (_name, change) => {
   expect(await run([change()])).toStrictEqual(PASS);
 });
@@ -416,9 +417,17 @@ test.each<[string, () => FileChange]>([
     "a new file at a path the base has",
     () => ({ ...three([]), status: "added" }),
   ],
-  ["a binary file with fewer tests", () => ({ ...three([]), binary: true })],
 ])("%s passes", async (_name, change) => {
   expect(await run([change()])).toStrictEqual(PASS);
+});
+
+test("a test file that Git treats as binary is not covered", async () => {
+  const files = [unread("b.test.ts", true), unread("a.snap", true)];
+  expect(await run(files)).toStrictEqual({
+    status: "not-covered",
+    message:
+      "no lines to read, because Git treats it as binary, converts it or stores a link: b.test.ts",
+  });
 });
 
 test("a renamed file is compared with the file it was", async () => {

@@ -23,6 +23,12 @@ export interface FileChange {
   added: AddedLine[];
   /** Number of lines the change removes from the file. */
   deleted: number;
+  /**
+   * What the path is when it is not a plain file. "submodule" is one that was
+   * never a file on either side of the change. "converted" is a file that Git
+   * writes on disk in another form than the one it stores.
+   */
+  kind?: "submodule" | "link" | "converted";
 }
 
 export interface Change {
@@ -41,6 +47,8 @@ const DIFF = [
   "--diff-algorithm=myers",
   "--inter-hunk-context=0",
   "--submodule=short",
+  // What Git does by default. A line in .gitmodules can hide a submodule.
+  "--ignore-submodules=untracked",
 ];
 
 const STATUSES: Record<string, FileChange["status"]> = {
@@ -52,6 +60,12 @@ const STATUSES: Record<string, FileChange["status"]> = {
 };
 
 const SUBMODULE_MODE = "160000";
+const LINK_MODE = "120000";
+const NO_MODE = "000000";
+
+/** The attributes that make a file on disk differ from the stored one. */
+const CONVERSIONS = ["filter", "working-tree-encoding"];
+const NO_CONVERSION = ["unspecified", "unset"];
 
 // "@@ -a,b +c,d @@": a count that is left out is 1, and text may follow.
 const HUNK = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/u;
@@ -89,7 +103,7 @@ function reader(output: Buffer): { done(): boolean; next(): string } {
     next() {
       const field = fields[position];
       if (field === undefined) {
-        throw new GitError("git diff wrote a list of files that ends early");
+        throw new GitError("git wrote a list of files that ends early");
       }
       position += 1;
       return field;
@@ -105,7 +119,7 @@ function readFiles(output: Buffer): Entry[] {
   const fields = reader(output);
   const entries: Entry[] = [];
   while (!fields.done()) {
-    const [oldMode, newMode, , , code = ""] = fields.next().split(" ");
+    const [oldMode, newMode, , , code = ""] = fields.next().slice(1).split(" ");
     const first = fields.next();
     const status = STATUSES[code.charAt(0)];
     if (code.startsWith("U")) {
@@ -115,14 +129,22 @@ function readFiles(output: Buffer): Entry[] {
       throw new GitError(`git diff reported the status "${code}" for ${first}`);
     }
     const renamed = status === "renamed";
+    const modes = [oldMode, newMode];
     const file: FileChange = {
       path: renamed ? fields.next() : first,
       oldPath: renamed ? first : null,
       status,
-      binary: oldMode === `:${SUBMODULE_MODE}` || newMode === SUBMODULE_MODE,
+      binary: modes.includes(SUBMODULE_MODE),
       added: [],
       deleted: 0,
     };
+    // A file that becomes a submodule, or the other way round, is not one: the
+    // lines it had or has are not in the change.
+    if (modes.every((mode) => mode === SUBMODULE_MODE || mode === NO_MODE)) {
+      file.kind = "submodule";
+    } else if (newMode === LINK_MODE) {
+      file.kind = "link";
+    }
     entries.push({ file, sections: code.startsWith("T") ? 2 : 1 });
   }
   return entries;
@@ -185,6 +207,26 @@ function readSections(patch: string): Lines[] {
   return sections;
 }
 
+// The paths that Git converts between the disk and what it stores: a
+// .gitattributes file of the change can ask for that, and then the lines of
+// the diff are not the ones on disk.
+function readConverted(root: string, paths: readonly string[]): Set<string> {
+  const fields = reader(
+    runGit(
+      root,
+      ["check-attr", "-z", "--stdin", ...CONVERSIONS],
+      paths.map((path) => `${path}\0`).join(""),
+    ),
+  );
+  const converted = new Set<string>();
+  while (!fields.done()) {
+    const path = fields.next();
+    fields.next();
+    if (!NO_CONVERSION.includes(fields.next())) converted.add(path);
+  }
+  return converted;
+}
+
 /**
  * The change between a commit and what is on disk: what is committed after
  * it, what is staged, what is not staged and the files Git does not track and
@@ -222,6 +264,14 @@ export function readChange(root: string, mergeBase: string): Change {
   // is still on disk. The entry of the diff stays.
   const tracked = new Set(files.map((file) => file.path));
   files.push(...readUntracked(root, tracked));
+  const plain = files.filter((file) => file.kind === undefined);
+  const converted = readConverted(
+    root,
+    plain.map((file) => file.path),
+  );
+  for (const file of plain) {
+    if (converted.has(file.path)) file.kind = "converted";
+  }
   files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return { files };
 }

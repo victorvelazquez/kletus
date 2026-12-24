@@ -10,6 +10,7 @@ import { isDocumentation } from "../git/index.js";
 import type { Check, CheckFinding, CheckOutcome } from "./contract.js";
 import { findJustification, justified, utcToday } from "./justification.js";
 import { codeMarkers, commentMarkers } from "./markers.js";
+import { unreadLines } from "./unread.js";
 
 const BARE_FIX =
   "Remove it, or justify it on the same line or on the line above: kletus-exception(<author>, <YYYY-MM-DD>): <reason>.";
@@ -45,6 +46,9 @@ export function createExceptions(
           message: "no exception markers are declared",
         };
       }
+
+      const unread = unreadLines(change, config);
+      if (unread !== null) return unread;
 
       const day = today();
       const findings: CheckFinding[] = [];

@@ -259,3 +259,14 @@ test.each([1, 2, 3] as const)("it blocks at level %i", async (level) => {
     },
   ]);
 });
+
+test("a file whose lines Git does not give is not covered, also without groups", () => {
+  const binary = (path: string) => file(path, 0, { binary: true });
+
+  for (const path of ["a.ts", "a", "a.yml"]) {
+    expect(run([binary(path)], config(600))).toMatchObject({
+      status: "not-covered",
+    });
+  }
+  expect(run([binary("a.png")], config(600))).toEqual(PASS);
+});
