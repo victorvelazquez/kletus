@@ -5,6 +5,7 @@ import type { Config, PathGroup } from "../config/index.js";
 import { groupsOf } from "../git/index.js";
 import type { Change } from "../git/index.js";
 import type { Check } from "./contract.js";
+import { unreadLines } from "./unread.js";
 
 /** The groups whose files never count. */
 const NOT_COUNTED: readonly PathGroup[] = ["generated", "lockfiles", "tests"];
@@ -28,6 +29,8 @@ export const changeSize: Check = {
   name: "change-size",
   effects: [null, "block", "block", "block"],
   run({ change, config }) {
+    const unread = unreadLines(change, config);
+    if (unread !== null) return unread;
     const limit = config.limits.changedLines;
     const lines = countedLines(change, config);
     if (lines <= limit) return { status: "pass" };

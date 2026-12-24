@@ -78,7 +78,7 @@ to E3) and metrics (M1 to M7) are defined in the
 | ID | Task | Status |
 | --- | --- | --- |
 | T2.1 | The `gate` command: reads the configuration from the base branch, computes the risk level and runs its checks | pending |
-| T2.2 | Fail closed: if a check cannot run or the gate errors, the result is "does not pass" | pending |
+| T2.2 | Fail closed: if a check cannot run or the gate errors, the result is "does not pass" | partial |
 | T2.3 | C13 package test suite, C14 integration with a real database and C15 build | pending |
 | T2.4 | Self-protection: any change to the configuration, the workflow, the code owners, the agent instructions or the reviewer rules is risk level 3 | pending |
 | T2.5 | GitHub module: status check and a single comment that is updated | pending |

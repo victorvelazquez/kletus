@@ -1,6 +1,7 @@
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   renameSync,
   rmSync,
@@ -185,6 +186,102 @@ test("a binary file has no lines", () => {
   ]);
 });
 
+test("a file that .gitattributes makes binary says so", () => {
+  const repo = createRepo();
+  const base = repo.git("rev-parse", "HEAD");
+  repo.writeFile(".gitattributes", "add.ts -diff\n");
+  repo.writeFile("add.ts", ADD_CHANGED);
+  repo.commit("Hide the change");
+  expect(readChange(repo.dir, base).files).toContainEqual(
+    file("add.ts", { binary: true }),
+  );
+});
+
+test("a file that Git converts says so, also one it does not track", () => {
+  const repo = createRepo();
+  const base = repo.git("rev-parse", "HEAD");
+  repo.writeFile(
+    ".gitattributes",
+    "a.js working-tree-encoding=UTF-16LE\nb.js filter=x\nc.js -filter eol=crlf\n",
+  );
+  for (const name of ["a.js", "b.js", "c.js", "new\n.js"]) {
+    repo.writeFile(name, "x\0y\0\n\0");
+  }
+  repo.commit("Convert the files");
+  repo.writeFile("sub/.gitattributes", "* filter=x\n");
+  repo.writeFile("sub/new.js", "x\n");
+  const kinds = readChange(repo.dir, base).files.map(({ path, kind }) => [
+    path,
+    kind,
+  ]);
+  expect(kinds).toEqual([
+    [".gitattributes", undefined],
+    ["a.js", "converted"],
+    ["b.js", "converted"],
+    ["c.js", undefined],
+    ["new\n.js", undefined],
+    ["sub/.gitattributes", "converted"],
+    ["sub/new.js", "converted"],
+  ]);
+});
+
+test("a change cannot hide a submodule with .gitmodules", () => {
+  const repo = createRepo();
+  const inner = createRepo();
+  const first = inner.git("rev-parse", "HEAD");
+  inner.writeFile("new.txt", "x\n");
+  const second = inner.commit("Another commit");
+  const point = (commit: string): void => {
+    repo.git("update-index", "--add", "--cacheinfo", `160000,${commit},sub`);
+  };
+  repo.writeFile(
+    ".gitmodules",
+    '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n',
+  );
+  // An attribute that matches it does not make it a converted file.
+  repo.writeFile(".gitattributes", "* filter=x\n");
+  repo.git("add", ".gitmodules", ".gitattributes");
+  point(first);
+  repo.git("commit", "--quiet", "--message", "Add a submodule");
+  const base = repo.git("rev-parse", "HEAD");
+  point(second);
+  repo.git("commit", "--quiet", "--message", "Move the submodule");
+  mkdirSync(join(repo.dir, "sub"));
+  expect(readChange(repo.dir, base).files).toMatchObject([
+    { path: "sub", status: "modified", kind: "submodule" },
+  ]);
+});
+
+test("a file that becomes a submodule, or the other way round, is not a submodule", () => {
+  const repo = createRepo();
+  const point = (path: string): void => {
+    const commit = repo.git("rev-parse", "HEAD");
+    repo.git("rm", "--quiet", "--force", "--ignore-unmatch", path);
+    repo.git(
+      "update-index",
+      "--add",
+      "--cacheinfo",
+      `160000,${commit},${path}`,
+    );
+    mkdirSync(join(repo.dir, path));
+  };
+  point("new.ts");
+  repo.git("commit", "--quiet", "--message", "Add a submodule");
+  const base = repo.git("rev-parse", "HEAD");
+  point("add.ts");
+  point("other");
+  rmSync(join(repo.dir, "new.ts"), { recursive: true });
+  repo.writeFile("new.ts", "x\n");
+  repo.git("add", "new.ts");
+  repo.git("commit", "--quiet", "--message", "Swap them");
+
+  expect(readChange(repo.dir, base).files).toEqual([
+    file("add.ts", { binary: true }),
+    file("new.ts", { binary: true }),
+    file("other", { status: "added", binary: true, kind: "submodule" }),
+  ]);
+});
+
 test("a change of permissions alone is a modified file with no lines", () => {
   const repo = createRepo();
   const mergeBase = repo.git("rev-parse", "HEAD");
@@ -202,7 +299,11 @@ test("a file that becomes a symbolic link keeps the lines of both sides", () => 
   repo.commit("Turn the file into a link");
 
   expect(readChange(repo.dir, mergeBase).files).toEqual([
-    file("add.ts", { added: [{ line: 1, text: "add.test.ts" }], deleted: 3 }),
+    file("add.ts", {
+      added: [{ line: 1, text: "add.test.ts" }],
+      deleted: 3,
+      kind: "link",
+    }),
   ]);
 });
 
@@ -299,6 +400,21 @@ test("the files come out sorted by path, whatever order Git is told to use", () 
   });
 });
 
+test("inside a submodule, an edit counts and a file it does not track does not", () => {
+  const repo = createRepo();
+  repo.git("init", "--quiet", "--initial-branch=main", "sub");
+  repo.writeFile("sub/a.txt", "one\n");
+  repo.git("-C", "sub", "add", "--all");
+  repo.git("-C", "sub", "commit", "--quiet", "--message", "First");
+  const base = repo.commit("Add a submodule");
+  repo.writeFile("sub/new.txt", "x\n");
+  expect(readChange(repo.dir, base).files).toEqual([]);
+  repo.writeFile("sub/a.txt", "two\n");
+  expect(readChange(repo.dir, base).files).toEqual([
+    file("sub", { binary: true, kind: "submodule" }),
+  ]);
+});
+
 // With diff.submodule in "log" or "diff", Git writes a submodule in another
 // form, which is not a section of the patch.
 test.each(["log", "diff"])(
@@ -323,7 +439,7 @@ test.each(["log", "diff"])(
     expect(readChange(repo.dir, mergeBase)).toEqual({
       files: [
         file("a.txt", { added: [{ line: 1, text: "a2" }], deleted: 1 }),
-        file("sub", { binary: true }),
+        file("sub", { binary: true, kind: "submodule" }),
         file("z.txt", {
           added: [
             { line: 1, text: "z2" },

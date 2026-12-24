@@ -1,10 +1,12 @@
 import { expect, test } from "vitest";
+import { parseConfig } from "../src/core/config/index.js";
 import {
   type Change,
   type FileChange,
   groupsOf,
   isDocumentation,
   touched,
+  unreadFiles,
 } from "../src/core/git/index.js";
 
 function file(path: string, rest: Partial<FileChange> = {}): FileChange {
@@ -91,4 +93,80 @@ test("an invalid pattern throws", () => {
   expect(() => groupsOf("a.ts", { tests: ["**.ts"] })).toThrow(
     "invalid pattern: **.ts",
   );
+});
+
+const UNREAD = parseConfig(
+  JSON.stringify({
+    branches: { production: "main" },
+    paths: {
+      docs: ["doc/**"],
+      generated: ["dist/**"],
+      lockfiles: ["bun.lockb"],
+      snapshots: ["**/*.snap"],
+      source: ["**/*.ts"],
+      tests: ["**/*.test.ts", "test/**", "**/*.snap"],
+    },
+  }),
+);
+
+test("the files with no lines are the ones that somebody could run", () => {
+  if (!UNREAD.ok) throw new Error("the configuration is not valid");
+  const { paths } = UNREAD.config;
+  const binary = (path: string, rest: Partial<FileChange> = {}) =>
+    file(path, { binary: true, ...rest });
+  const files = [
+    binary("a"),
+    binary("a.snap"),
+    binary("a.test.ts", { status: "added" }),
+    binary("b.ts", { status: "renamed" }),
+    binary("bun.lockb"),
+    file("c.ts"),
+    file("d.yml", { kind: "converted" }),
+    binary("dist/a.js"),
+    binary("dist/a.ts"),
+    binary("doc/a"),
+    binary("gone.ts", { status: "deleted" }),
+    file("link", { kind: "link" }),
+    binary("README.md"),
+    binary("sub", { kind: "submodule" }),
+    binary("test/a.bin"),
+    file("test/gone", { kind: "link", status: "deleted" }),
+    file("test/link", { kind: "link" }),
+    binary("test/sub", { kind: "submodule" }),
+  ];
+
+  expect(unreadFiles({ files }, paths)).toEqual([
+    "a",
+    "a.test.ts",
+    "b.ts",
+    "d.yml",
+    "dist/a.ts",
+    "test/a.bin",
+  ]);
+  expect(unreadFiles({ files }, paths, "tests")).toEqual([
+    "a.test.ts",
+    "test/a.bin",
+    "test/link",
+  ]);
+});
+
+const MEDIA =
+  "avif bmp docx eot gif gz ico jpg jpeg mov mp3 mp4 ogg ogv otf pdf png PNG pptx tgz tif tiff ttf wav webm webp woff woff2 xlsx zip";
+
+test("an ending says that a file has no lines, and only an ending", () => {
+  if (!UNREAD.ok) throw new Error("the configuration is not valid");
+  const { paths } = UNREAD.config;
+  const unread = (names: string[]) =>
+    unreadFiles(
+      { files: names.map((path) => file(path, { binary: true })) },
+      paths,
+    );
+  const endings = MEDIA.split(" ");
+  const others = ["html", "svg", "wasm", "js", "csv"].map((end) => `a.${end}`);
+
+  expect(unread(endings.map((ending) => `src/a.${ending}`))).toEqual([]);
+  expect(unread(endings.map((ending) => `a${ending}`))).toHaveLength(
+    endings.length,
+  );
+  expect(unread([...others, "a.png.txt"])).toEqual([...others, "a.png.txt"]);
 });

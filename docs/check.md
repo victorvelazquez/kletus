@@ -115,6 +115,22 @@ left the base and what is on disk now: commits, staged and unstaged edits,
 and new files that Git does not ignore. A repository nested inside yours
 that Git does not ignore is an error: ignore it or remove it.
 
+C07, C08 and C09 read the lines Git gives, and Git does not always give
+them. They are not covered, so the change does not pass, when it adds or
+changes a file that Git:
+
+- treats as binary: a null byte in it, or a line in `.gitattributes`, is
+  enough;
+- writes on disk in another form, with the attributes `filter` (Git LFS uses
+  it) or `working-tree-encoding`;
+- has as a submodule on one side of the change and as a file on the other.
+
+C07 is not covered either when a test is a symbolic link. These files do not
+count: documentation; images, fonts, sound, video, PDF, office documents and
+archives, by their ending; submodules; and what `paths.generated`,
+`paths.lockfiles` or `paths.snapshots` has and `paths.source` does not. For
+any other binary file, add its path to `paths.generated`.
+
 The change is judged with the `kletus.json` of the base branch, not with
 its own: editing the limit in a change does not raise the limit for that
 change. When the base branch has no `kletus.json`, the one on disk is used

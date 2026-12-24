@@ -12,12 +12,17 @@ const BINARY_PROBE_BYTES = 8000;
 
 // What Git would store for the path. A symbolic link is not followed: its
 // content is the path it points to.
-function readContent(root: string, path: string): Buffer {
+function readContent(
+  root: string,
+  path: string,
+): { content: Buffer; link: boolean } {
   const target = join(root, path);
   let content: Buffer | null = null;
+  let link = false;
   try {
     const stats = lstatSync(target);
     if (stats.isSymbolicLink()) {
+      link = true;
       content = readlinkSync(target, { encoding: "buffer" });
     } else if (stats.isFile()) {
       content = readFileSync(target);
@@ -35,7 +40,7 @@ function readContent(root: string, path: string): Buffer {
       `${path} is not tracked and is not a file or a symbolic link`,
     );
   }
-  return content;
+  return { content, link };
 }
 
 // A final line ending does not add an empty line, and a "\r" before it is
@@ -68,7 +73,7 @@ export function readUntracked(
       );
     }
     if (tracked.has(path)) continue;
-    const content = readContent(root, path);
+    const { content, link } = readContent(root, path);
     const binary = content.subarray(0, BINARY_PROBE_BYTES).includes(0);
     files.push({
       path,
@@ -77,6 +82,7 @@ export function readUntracked(
       binary,
       added: binary ? [] : readLines(content),
       deleted: 0,
+      ...(link ? { kind: "link" } : {}),
     });
   }
   return files;

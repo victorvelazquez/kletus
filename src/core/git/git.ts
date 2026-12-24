@@ -44,10 +44,15 @@ function gitEnv(): NodeJS.ProcessEnv {
  * Runs Git and returns its exit code and output, whatever the code is. Throws
  * only when Git could not run, was stopped by a signal or wrote too much.
  */
-export function tryGit(root: string, args: readonly string[]): GitResult {
+export function tryGit(
+  root: string,
+  args: readonly string[],
+  input = "",
+): GitResult {
   const command = args[0] ?? "";
   const result = spawnSync("git", ["-C", root, ...FIXED_ARGS, ...args], {
     env: gitEnv(),
+    input,
     maxBuffer: MAX_OUTPUT_BYTES,
   });
   if (result.error) {
@@ -66,8 +71,12 @@ export function tryGit(root: string, args: readonly string[]): GitResult {
 }
 
 /** Runs Git and returns its output. Throws when the exit code is not 0. */
-export function runGit(root: string, args: readonly string[]): Buffer {
-  const result = tryGit(root, args);
+export function runGit(
+  root: string,
+  args: readonly string[],
+  input = "",
+): Buffer {
+  const result = tryGit(root, args, input);
   if (result.status !== 0) {
     throw new GitError(
       `git ${args[0] ?? ""} failed with code ${String(result.status)}: ${result.stderr.trim()}`,

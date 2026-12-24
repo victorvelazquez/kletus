@@ -64,7 +64,11 @@ function context(
   const result = parseConfig(
     JSON.stringify({
       branches: { production: "main" },
-      paths: { docs: ["**/*.txt"], tests: ["**/*.test.ts"] },
+      paths: {
+        docs: ["**/*.txt"],
+        source: ["src/**"],
+        tests: ["**/*.test.ts"],
+      },
       markers: {
         testSkip: [skipMarker()],
         suppression: [DISABLE, IGNORE],
@@ -309,6 +313,20 @@ test("an added file and a renamed one are read, and the findings go by file", as
   );
 });
 
+test("a file whose lines Git does not give is not covered", async () => {
+  const files = [
+    file("other/a\n", { binary: true }),
+    file("src/a.ts", { kind: "converted" }),
+    file("test/b.test.ts", { binary: true }),
+    file("logo.png", { binary: true }),
+  ];
+  expect(await run(files)).toStrictEqual({
+    status: "not-covered",
+    message:
+      "no lines to read, because Git treats it as binary, converts it or stores a link: other/a?, src/a.ts, test/b.test.ts",
+  });
+});
+
 test("a deleted file, a binary one and documentation are not read", async () => {
   // None of them is on disk: reading one would throw.
   const added = adding([OFF], [1]);
@@ -316,7 +334,7 @@ test("a deleted file, a binary one and documentation are not read", async () => 
   expect(
     await run([
       file("src/gone.ts", { status: "deleted" }),
-      file("src/logo.ts", { binary: true, added }),
+      file("logo.png", { binary: true, added }),
       file("docs/guide.md", { added }),
       file("notes/rules.txt", { added }),
     ]),

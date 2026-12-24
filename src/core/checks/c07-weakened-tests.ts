@@ -11,6 +11,7 @@ import type { FileChange } from "../git/index.js";
 import type { Check, CheckFinding, CheckOutcome } from "./contract.js";
 import { justified, utcToday } from "./justification.js";
 import { countMarkers, isCommentLine, wordMarkers } from "./markers.js";
+import { unreadLines } from "./unread.js";
 
 const SKIP_FIX =
   "Remove it, or justify it on the same line or on the line above: kletus-exception(<author>, <YYYY-MM-DD>): <reason>.";
@@ -99,6 +100,8 @@ export function createWeakenedTests(
                 ? "no markers.assertion are declared"
                 : null;
       if (missing !== null) return { status: "not-covered", message: missing };
+      const unread = unreadLines(change, config, "tests");
+      if (unread !== null) return unread;
 
       const day = today();
       const findings: CheckFinding[] = [];

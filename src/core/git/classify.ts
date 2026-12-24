@@ -3,11 +3,19 @@
 // a file by its new path, never by the one it had before a rename; groupsOf
 // classifies the path it receives, and so does isDocumentation.
 
+import type { Config, PathGroup } from "../config/index.js";
 import { matches } from "../glob.js";
 import type { Change, FileChange } from "./diff.js";
 
 /** Documentation in every repository. */
 const MARKDOWN = "**/*.md";
+
+/** Images, fonts, sound, video, office documents and archives. */
+const MEDIA =
+  /\.(?:avif|bmp|docx|eot|gif|gz|ico|jpe?g|mov|mp[34]|og[gv]|otf|pdf|png|pptx|tgz|tiff?|ttf|wav|webm|webp|woff2?|xlsx|zip)$/iu;
+
+/** The groups of files that nobody reads line by line. */
+const NOT_READ: readonly PathGroup[] = ["generated", "lockfiles", "snapshots"];
 
 function matchesAny(path: string, patterns: readonly string[]): boolean {
   return patterns.some((pattern) => matches(path, pattern));
@@ -38,4 +46,35 @@ export function touched(
   patterns: readonly string[],
 ): FileChange[] {
   return change.files.filter((file) => matchesAny(file.path, patterns));
+}
+
+/**
+ * The files whose lines the change does not show, by path: Git treats them
+ * as binary, which a null byte in a comment is enough for, or converts them.
+ * With "tests", only the files of that group, and also a symbolic link: its
+ * only line is the path of the file that has the tests.
+ *
+ * Not in the list: a deleted file, a submodule, documentation, a file whose
+ * ending says that it has no lines, and one of a group that nobody reads line
+ * by line, unless it is source.
+ */
+export function unreadFiles(
+  change: Change,
+  paths: Config["paths"],
+  only?: "tests",
+): string[] {
+  return change.files
+    .filter(({ path, status, binary, kind }) => {
+      if (status === "deleted" || kind === "submodule") return false;
+      const groups = groupsOf(path, paths);
+      if (only !== undefined && !groups.includes(only)) return false;
+      if (kind === "link") return only !== undefined;
+      if (!binary && kind !== "converted") return false;
+      if (MEDIA.test(path) || isDocumentation(path, paths)) return false;
+      return (
+        groups.includes("source") ||
+        !NOT_READ.some((group) => groups.includes(group))
+      );
+    })
+    .map(({ path }) => path);
 }

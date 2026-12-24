@@ -222,7 +222,8 @@ test("a file in UTF-16 is scanned", async () => {
 
   const report = await check(repo);
 
-  expect(report.result).toBe("blocked");
+  // C08 and C09 cannot read its lines.
+  expect(report.result).toBe("incomplete");
   expect(report.findings).toEqual([
     finding("wide.yml", 2, "kletus-test-secret"),
   ]);

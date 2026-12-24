@@ -139,7 +139,9 @@ test("an untracked symbolic link is not followed", () => {
 
   const change = readChange(repo.dir, mergeBase);
 
-  expect(change.files).toEqual([added("link.txt", [target])]);
+  expect(change.files).toEqual([
+    { ...added("link.txt", [target]), kind: "link" },
+  ]);
   expect(JSON.stringify(change)).not.toContain("text from outside");
 });
 
