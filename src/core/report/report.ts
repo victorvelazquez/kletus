@@ -8,15 +8,20 @@ import type { Base } from "../git/index.js";
 import type { Risk } from "../risk/index.js";
 
 export type Result = "pass" | "blocked" | "incomplete";
+/** The commands that end in a report. */
+export type JudgeCommand = "check" | "gate";
 export type FailureKind = "config" | "git" | "internal";
 
 export interface Report {
   schema: 1;
-  command: "check";
+  /** The command that judged the change. */
+  command: JudgeCommand;
   result: Result;
   /** Why the command could not start; null when the checks ran. */
   error: { kind: FailureKind; messages: string[] } | null;
   base: Base | null;
+  /** The commit that was judged; null when it was what is on disk. */
+  head: string | null;
   /** Where the configuration was read from. */
   config: "base" | "worktree" | null;
   /** The risk level of the change; null when the command could not start. */
@@ -70,7 +75,11 @@ function copyRisk(risk: Risk): Risk {
 }
 
 export function buildReport(input: {
+  /** By default, check. */
+  command?: JudgeCommand;
   base: Base;
+  /** The commit that was judged. By default, none. */
+  head?: string | null;
   config: "base" | "worktree";
   risk: Risk;
   notApplicable: readonly string[];
@@ -78,10 +87,11 @@ export function buildReport(input: {
 }): Report {
   return {
     schema: 1,
-    command: "check",
+    command: input.command ?? "check",
     result: resultOf(input.runs),
     error: null,
     base: copyBase(input.base),
+    head: input.head ?? null,
     config: input.config,
     risk: copyRisk(input.risk),
     notApplicable: [...input.notApplicable],
@@ -102,13 +112,15 @@ export function failureReport(
   kind: FailureKind,
   messages: readonly string[],
   base?: Base,
+  command: JudgeCommand = "check",
 ): Report {
   return {
     schema: 1,
-    command: "check",
+    command,
     result: "incomplete",
     error: { kind, messages: [...messages] },
     base: base === undefined ? null : copyBase(base),
+    head: null,
     config: null,
     risk: null,
     notApplicable: [],

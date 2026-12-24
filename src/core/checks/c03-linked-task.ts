@@ -30,14 +30,14 @@ export const linkedTask: Check = {
   id: "C03",
   name: "linked-task",
   effects: [null, "block", "block", "block"],
-  run({ root, base, config }) {
+  run({ root, base, config, branch: given }) {
     if (config.paths.tasks.length === 0) {
       return {
         status: "not-covered",
         message: "no task folders are declared",
       };
     }
-    const branch = currentBranch(root);
+    const branch = given ?? currentBranch(root);
     if (branch === null) {
       return { status: "not-covered", message: "HEAD is not on a branch" };
     }

@@ -407,6 +407,7 @@ With `--json`, the report goes to standard output in this form:
     "commit": "3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1",
     "mergeBase": "3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1"
   },
+  "head": null,
   "config": "base",
   "risk": {
     "level": 2,
@@ -447,6 +448,8 @@ With `--json`, the report goes to standard output in this form:
 Each check ends in one of four states: `pass`, `fail`, `error` or
 `not-covered`, which means the check applied and could not look. A finding
 always has the same eight fields; the ones that do not apply are `null`.
+
+`head` is `null`: `check` judges what is on disk, and not a commit.
 
 A check that runs a command and fails carries in `output` the last 100
 lines the command wrote. In any other case `output` is `null`.
