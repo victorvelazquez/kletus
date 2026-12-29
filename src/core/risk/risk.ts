@@ -60,9 +60,37 @@ export const SIGNALS: Readonly<Record<SignalName, Level>> = {
 };
 
 // The paths that mean the same in every repository.
-const AGENT_INSTRUCTIONS = "**/AGENTS.md";
-const CI_WORKFLOWS = ".github/workflows/**";
+const AGENT_INSTRUCTIONS = [
+  "**/AGENTS.md",
+  "**/AGENTS.override.md",
+  "**/CLAUDE.md",
+  "**/GEMINI.md",
+  "**/.cursorrules",
+  "**/.mcp.json",
+  // The folder itself too: a link or a submodule has no path under it.
+  "**/.agents",
+  "**/.agents/**",
+  "**/.claude",
+  "**/.claude/**",
+  "**/.cursor",
+  "**/.cursor/**",
+  ".github/copilot-instructions.md",
+  ".github/agents/**",
+  ".github/instructions/**",
+  ".github/prompts/**",
+];
+// A workflow runs the actions of its own repository from the change.
+const CI_WORKFLOWS = [
+  ".github",
+  ".github/actions",
+  ".github/actions/**",
+  ".github/workflows",
+  ".github/workflows/**",
+];
 const CODE_OWNERS = ["CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS"];
+// The rules of C01, and which files have lines to read, are judged by the
+// base: a change to them decides how the next ones are judged.
+const GATE_CONFIG = [CONFIG_FILE, ".gitleaks.toml", "**/.gitattributes"];
 
 function matchesAny(path: string, patterns: readonly string[]): boolean {
   return patterns.some((pattern) => matches(path, pattern));
@@ -84,12 +112,12 @@ function assessPath(
     ],
     ["existing-test-changed", groups.includes("tests") && status !== "added"],
     ["unknown-file-type", !docs && groups.length === 0],
-    ["agent-instructions", matches(path, AGENT_INSTRUCTIONS)],
+    ["agent-instructions", matchesAny(path, AGENT_INSTRUCTIONS)],
     ["check-config", groups.includes("toolConfig")],
-    ["ci-workflow", matches(path, CI_WORKFLOWS)],
+    ["ci-workflow", matchesAny(path, CI_WORKFLOWS)],
     ["code-owners", matchesAny(path, CODE_OWNERS)],
     ["declared-level-3", matchesAny(path, config.risk.level3)],
-    ["gate-config", path === CONFIG_FILE],
+    ["gate-config", matchesAny(path, GATE_CONFIG)],
     ["migration", groups.includes("migrations")],
   ];
   const names = signals.filter(([, raised]) => raised).map(([name]) => name);

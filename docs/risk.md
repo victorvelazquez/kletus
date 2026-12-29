@@ -26,23 +26,30 @@ option or a command is misspelled.
 
 The level of a change is the highest level among the signals it raises.
 
-| Signal                  | Level | Raised when                                                                                   |
-| ----------------------- | ----- | --------------------------------------------------------------------------------------------- |
-| `empty-change`          | 0     | The change has no files                                                                       |
-| `docs-only`             | 0     | Every file is documentation                                                                   |
-| `code`                  | 1     | A file is not documentation                                                                   |
-| `change-too-large`      | 2     | A file is not documentation, and the change has more counted lines than `limits.changedLines` |
-| `declared-level-2`      | 2     | A file matches `risk.level2`                                                                  |
-| `dependency-change`     | 2     | A file matches `paths.manifests` or `paths.lockfiles`                                         |
-| `existing-test-changed` | 2     | A file that matches `paths.tests` was modified, renamed or deleted                            |
-| `unknown-file-type`     | 2     | A file is not documentation and matches no list of `paths`                                    |
-| `agent-instructions`    | 3     | A file is named `AGENTS.md`, in any folder                                                    |
-| `check-config`          | 3     | A file matches `paths.toolConfig`                                                             |
-| `ci-workflow`           | 3     | A file is under `.github/workflows/`                                                          |
-| `code-owners`           | 3     | A file is `CODEOWNERS`, `.github/CODEOWNERS` or `docs/CODEOWNERS`                             |
-| `declared-level-3`      | 3     | A file matches `risk.level3`                                                                  |
-| `gate-config`           | 3     | A file is `kletus.json`, at the root                                                          |
-| `migration`             | 3     | A file matches `paths.migrations`                                                             |
+| Signal                  | Level | Raised when                                                                                           |
+| ----------------------- | ----- | ----------------------------------------------------------------------------------------------------- |
+| `empty-change`          | 0     | The change has no files                                                                               |
+| `docs-only`             | 0     | Every file is documentation                                                                           |
+| `code`                  | 1     | A file is not documentation                                                                           |
+| `change-too-large`      | 2     | A file is not documentation, and the change has more counted lines than `limits.changedLines`         |
+| `declared-level-2`      | 2     | A file matches `risk.level2`                                                                          |
+| `dependency-change`     | 2     | A file matches `paths.manifests` or `paths.lockfiles`                                                 |
+| `existing-test-changed` | 2     | A file that matches `paths.tests` was modified, renamed or deleted                                    |
+| `unknown-file-type`     | 2     | A file is not documentation and matches no list of `paths`                                            |
+| `agent-instructions`    | 3     | A file tells an agent what to do: see the list below                                                  |
+| `check-config`          | 3     | A file matches `paths.toolConfig`                                                                     |
+| `ci-workflow`           | 3     | A file is under `.github/workflows/` or `.github/actions/`                                            |
+| `code-owners`           | 3     | A file is `CODEOWNERS`, `.github/CODEOWNERS` or `docs/CODEOWNERS`                                     |
+| `declared-level-3`      | 3     | A file matches `risk.level3`                                                                          |
+| `gate-config`           | 3     | A file is `kletus.json` or `.gitleaks.toml`, at the root, or is named `.gitattributes`, in any folder |
+| `migration`             | 3     | A file matches `paths.migrations`                                                                     |
+
+The files that tell an agent what to do are, in any folder, `AGENTS.md`,
+`AGENTS.override.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.mcp.json`
+and everything under `.agents/`, `.claude/` or `.cursor/`; and, at the root,
+`.github/copilot-instructions.md` and everything under `.github/agents/`,
+`.github/instructions/` or `.github/prompts/`. A repository adds others to
+`risk.level3`.
 
 A file is documentation when its name ends in `.md` or it matches
 `paths.docs`. Documentation can still raise a signal: a change to
