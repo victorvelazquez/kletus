@@ -224,8 +224,23 @@ const EXACT: [groups: string[], paths: string][] = [
   [["source", "toolConfig"], "eslint.config.js prettier.config.mjs"],
   [["source", "toolConfig"], "vitest.config.ts vitest.workspace.ts"],
   [[], "tsconfig.json.bak xtsconfig.json tsconfig.yaml tsconfig"],
-  [[], ".eslintignore x.eslintrc eslintrc.json"],
-  [[], ".prettierignore x.prettierrc prettierrc.json"],
+  [[], "x.eslintrc eslintrc.json"],
+  [[], "x.prettierrc prettierrc.json"],
+  [["toolConfig"], ".eslintignore .prettierignore .npmrc jest.config.json"],
+  [["source", "toolConfig"], "vite.config.ts vite.config.mjs jest.config.js"],
+  [["toolConfig"], ".editorconfig .pnp.data.json node_modules/.bin/eslint"],
+  [["toolConfig"], "node_modules/a"],
+  [["source", "toolConfig"], ".pnp.cjs .pnp.loader.mjs node_modules/a/b.js"],
+  [[], "x.editorconfig .editorconfigx node_modulesx/a xnode_modules/a"],
+  [[], "x.pnp.json .pnpx.json jest.configs.json biome.jsoncx xbiome.jsonc"],
+  [[], ".eslintignorex .prettierignorex .npmrcx x.oxlintrc.json"],
+  [[], ".pnpmfile.cjsx .pnpmfile.mjsx"],
+  [["source"], "x.pnpmfile.cjs x.pnpmfile.mjs .pnpmfilex.cjs vitex.config.ts"],
+  [["toolConfig"], "biome.json biome.jsonc .oxlintrc.json"],
+  [[], "xbiome.json biome.json5 oxlintrc.json .oxlintrc.json5"],
+  [["source", "toolConfig"], ".pnpmfile.cjs .pnpmfile.mjs"],
+  [["source"], "xvite.config.ts vite.configs.ts xjest.config.js .pnpmfile.js"],
+  [[], "x.eslintignore x.prettierignore x.npmrc .npmrc.bak"],
   [[], "turbo.jsonc xturbo.json turbo.yaml"],
 ];
 
@@ -388,7 +403,7 @@ test.each(["pnpm-lock.yaml", "package-lock.json", "package.json"])(
 test("every pattern of the adapter is valid", () => {
   const patterns = Object.values(typescript.defaults(reader({})).paths).flat();
 
-  expect(patterns).toHaveLength(42);
+  expect(patterns).toHaveLength(55);
   expect(patterns.filter((pattern) => !isValidPattern(pattern))).toEqual([]);
 });
 

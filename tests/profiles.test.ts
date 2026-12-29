@@ -183,11 +183,19 @@ test("react knows what goes with a screen", () => {
 });
 
 test("with react, a change to the configuration of Vite is level 3", () => {
-  expect(risk({ ".": ["react"] }, "vite.config.ts")).toEqual({
-    level: 3,
-    signals: [{ name: "check-config", level: 3, files: ["vite.config.ts"] }],
+  // The typescript adapter knows that file too: only the generic one shows
+  // what the profile adds.
+  const change = changeTo(["vite.config.ts"], "modified");
+
+  expect(assessRisk(change, configured({ ".": ["react"] }, "generic"))).toEqual(
+    {
+      level: 3,
+      signals: [{ name: "check-config", level: 3, files: ["vite.config.ts"] }],
+    },
+  );
+  expect(assessRisk(change, configured({}, "generic"))).toMatchObject({
+    level: 2,
   });
-  expect(risk({}, "vite.config.ts")).toMatchObject({ level: 1 });
 });
 
 /** Paths, separated by spaces, and the lists each one is in, exactly. */

@@ -348,3 +348,60 @@ test("the result is stable", () => {
     ),
   );
 });
+
+test.each<[SignalName, string]>([
+  ["agent-instructions", "AGENTS.md AGENTS.override.md CLAUDE.md GEMINI.md"],
+  ["agent-instructions", "a/b/AGENTS.md a/b/AGENTS.override.md a/b/CLAUDE.md"],
+  ["agent-instructions", "a/b/GEMINI.md .cursorrules a/b/.cursorrules"],
+  ["agent-instructions", ".mcp.json a/b/.mcp.json"],
+  ["agent-instructions", ".agents .claude .cursor"],
+  ["agent-instructions", "a/b/.agents a/b/.claude a/b/.cursor"],
+  ["agent-instructions", ".agents/a .agents/a/b.md .claude/a.json"],
+  ["agent-instructions", ".cursor/a/b.mdc"],
+  ["agent-instructions", "a/b/.agents/c a/b/.claude/c/d.md a/b/.cursor/c"],
+  ["agent-instructions", ".github/copilot-instructions.md"],
+  ["agent-instructions", ".github/agents/a.md .github/agents/a/b.md"],
+  ["agent-instructions", ".github/instructions/a.md"],
+  ["agent-instructions", ".github/instructions/a/b.md"],
+  ["agent-instructions", ".github/prompts/a.md .github/prompts/a/b.md"],
+  ["ci-workflow", ".github .github/actions .github/workflows"],
+  ["ci-workflow", ".github/actions/a/action.yml .github/actions/a"],
+  ["gate-config", ".gitleaks.toml .gitattributes a/b/.gitattributes"],
+])("%s is raised by each of: %s", (name, paths) => {
+  for (const path of paths.split(" ")) {
+    expect(risk([file(path)])).toEqual(expected(3, [name, path]));
+  }
+});
+
+test.each([
+  "AGENTS.md AGENTS.override.md CLAUDE.md GEMINI.md .cursorrules .mcp.json",
+  ".agents .claude .cursor .gitattributes .gitleaks.toml kletus.json",
+  ".github .github/actions .github/workflows .github/copilot-instructions.md",
+])("a path with one more letter is not one of those: %s", (paths) => {
+  for (const path of paths.split(" ")) {
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    const folder = path.slice(0, path.length - name.length);
+    for (const near of [`${folder}x${name}`, `${path}x`]) {
+      expect(risk([file(near)]).level).toBeLessThan(3);
+      // A folder with that name.
+      expect(risk([file(`${near}/a`)]).level).toBeLessThan(3);
+    }
+  }
+});
+
+test.each([
+  "a/kletus.json a/.gitleaks.toml a/.github a/.github/actions/x.yml",
+  "a/.github/actions a/.github/workflows",
+  "a/.github/workflows/x.yml a/.github/prompts/x a/.github/agents/x",
+  "a/.github/instructions/x a/.github/copilot-instructions.md",
+  ".github/agents .github/instructions .github/prompts .github/x",
+  ".github/xagents/a .github/agentsx/a .github/xprompts/a .github/promptsx/a",
+  ".github/xinstructions/a .github/instructionsx/a",
+])(
+  "a path that is only fixed at the root is not one elsewhere: %s",
+  (paths) => {
+    for (const path of paths.split(" ")) {
+      expect(risk([file(path)]).level).toBeLessThan(3);
+    }
+  },
+);
