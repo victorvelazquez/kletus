@@ -131,6 +131,18 @@ archives, by their ending; submodules; and what `paths.generated`,
 `paths.lockfiles` or `paths.snapshots` has and `paths.source` does not. For
 any other binary file, add its path to `paths.generated`.
 
+Two renames count the whole file as new, because nobody read its lines as
+what they are now: a document that gets the name of something else, such as
+`notes.md` to `notes.ts`, and a file that becomes a test. All its lines are
+lines the change adds. So C01 reads them again, and a false positive that
+was accepted before blocks again. A long document that becomes a kind of
+file that is not documentation, such as `README.mdx`, can go over the limit
+of C09: name the new path in `paths.docs` first, in another change.
+
+A symbolic link to a document is a limit. The change that adds the link
+shows it, but a later change to the document is documentation alone, also
+when the link has a name of code, such as `code.ts`.
+
 The change is judged with the `kletus.json` of the base branch, not with
 its own: editing the limit in a change does not raise the limit for that
 change. When the base branch has no `kletus.json`, the one on disk is used

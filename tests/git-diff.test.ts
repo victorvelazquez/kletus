@@ -11,10 +11,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
+import type { Config } from "../src/core/config/index.js";
 import {
+  countRevealed,
   type FileChange,
   GitError,
   readChange,
+  readWorktreeFile,
   resolveBase,
 } from "../src/core/git/index.js";
 import {
@@ -579,4 +582,102 @@ test("a base that moved on adds nothing to the change", () => {
   expect(readChange(repo.dir, mergeBase).files).toEqual([
     file("add.ts", { added: [CHANGED_LINE], deleted: 1 }),
   ]);
+});
+
+const PATHS: Config["paths"] = {
+  source: [],
+  tests: ["*.test.ts", "*.snap"],
+  docs: ["*.txt"],
+  tasks: [],
+  generated: [],
+  lockfiles: [],
+  manifests: [],
+  migrations: [],
+  snapshots: ["*.snap"],
+  toolConfig: [],
+};
+
+/** The change on disk, after countRevealed. */
+function readRevealed(repo: FixtureRepo, mergeBase: string): FileChange[] {
+  return countRevealed(readChange(repo.dir, mergeBase), PATHS, (path) =>
+    readWorktreeFile(repo.dir, path),
+  ).files;
+}
+
+const TEN = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n";
+
+test.each([
+  ["a document that becomes code", "notes.md", "code.ts"],
+  ["one of paths.docs that becomes code", "notes.txt", "code.ts"],
+  ["code that becomes a test", "code.ts", "code.test.ts"],
+  ["a snapshot that becomes a test", "code.snap", "code.test.ts"],
+  ["a document that becomes a test", "notes.md", "code.test.ts"],
+])("%s has every line on disk as added, once", (_name, from, to) => {
+  const repo = createRepo();
+  const mergeBase = prepare(repo, { [from]: TEN });
+  repo.git("mv", from, to);
+  // One line edited, with a "\r", one removed and no final line ending.
+  repo.writeFile(to, "a\nB\r\nc\nd\ne\nf\ng\nh\ni");
+
+  expect(readChange(repo.dir, mergeBase).files[0]?.deleted).toBeGreaterThan(0);
+  expect(readRevealed(repo, mergeBase)).toEqual([
+    file(to, {
+      oldPath: from,
+      status: "renamed",
+      added: ["a", "B\r", "c", "d", "e", "f", "g", "h", "i"].map(
+        (text, index) => ({ line: index + 1, text }),
+      ),
+    }),
+  ]);
+});
+
+test.each([
+  ["two documents", "notes.md", "guide.md"],
+  ["a Markdown file and one of paths.docs", "notes.md", "guide.txt"],
+  ["two files of code", "old.ts", "new.ts"],
+  ["two tests", "old.test.ts", "new.test.ts"],
+  ["code and a document", "old.ts", "guide.md"],
+  ["a test and code", "old.test.ts", "new.ts"],
+  ["code and a snapshot", "old.ts", "new.snap"],
+])("a rename between %s stays as Git shows it", (_name, from, to) => {
+  const repo = createRepo();
+  const mergeBase = prepare(repo, { [from]: TEN });
+  repo.git("mv", from, to);
+  repo.writeFile(to, TEN.replace("b", "B"));
+
+  expect(readRevealed(repo, mergeBase)).toEqual([
+    file(to, {
+      oldPath: from,
+      status: "renamed",
+      added: [{ line: 2, text: "B" }],
+      deleted: 1,
+    }),
+  ]);
+});
+
+test("a binary document, a converted one and a link stay as they are", () => {
+  const repo = createRepo();
+  repo.writeFile("binary.md", `${TEN}\0`);
+  repo.writeFile("converted.md", TEN.toUpperCase());
+  symlinkSync("add.ts", join(repo.dir, "link.md"));
+  const mergeBase = repo.commit("Prepare");
+  for (const name of ["binary", "converted", "link"]) {
+    repo.git("mv", `${name}.md`, `${name}.ts`);
+  }
+  repo.writeFile(".git/info/attributes", "converted.ts filter=none\n");
+
+  const { files } = readChange(repo.dir, mergeBase);
+  expect(files).toMatchObject([
+    { oldPath: "binary.md", binary: true, added: [] },
+    { oldPath: "converted.md", kind: "converted", added: [] },
+    { oldPath: "link.md", kind: "link", added: [] },
+  ]);
+  expect(readRevealed(repo, mergeBase)).toEqual(files);
+});
+
+test("a file to count whole that is not on disk is an error", () => {
+  const files = [file("code.ts", { oldPath: "notes.md", status: "renamed" })];
+  expect(() => countRevealed({ files }, PATHS, () => null)).toThrow(
+    new GitError("code.ts is in the change and not on disk"),
+  );
 });
