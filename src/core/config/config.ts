@@ -6,7 +6,14 @@ export const CONFIG_FILE = "kletus.json";
 export const GENERIC_ADAPTER = "generic";
 
 export type CommandName =
-  "format" | "lint" | "typecheck" | "test" | "build" | "testRelated";
+  | "format"
+  | "lint"
+  | "typecheck"
+  | "test"
+  | "build"
+  | "testRelated"
+  | "integration"
+  | "databaseReady";
 export type PathGroup =
   | "tests"
   | "manifests"
@@ -201,6 +208,8 @@ const SCHEMA: Record<string, Record<string, KeySpec>> = {
     test: COMMAND,
     build: COMMAND,
     testRelated: RELATED_COMMAND,
+    integration: COMMAND,
+    databaseReady: COMMAND,
   },
   paths: {
     tests: PATTERNS,

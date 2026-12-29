@@ -1,4 +1,5 @@
 import { expect, test, vi } from "vitest";
+import { ADAPTERS } from "../src/adapters/index.js";
 import { type Config, parseConfig } from "../src/core/config/index.js";
 import {
   type Adapter,
@@ -60,7 +61,14 @@ function extensions(...profiles: Profile[]): Extensions {
 
 test("a declared command wins over the one of the adapter", () => {
   const result = applyExtensions(
-    config({ adapter: "fake", commands: { lint: ["own", "lint"] } }),
+    config({
+      adapter: "fake",
+      commands: {
+        lint: ["own", "lint"],
+        integration: ["own", "it"],
+        databaseReady: ["own", "db"],
+      },
+    }),
     extensions(),
     noFile,
   );
@@ -72,8 +80,34 @@ test("a declared command wins over the one of the adapter", () => {
     test: ["fake", "test"],
     build: null,
     testRelated: null,
+    integration: ["own", "it"],
+    databaseReady: ["own", "db"],
   });
 });
+
+// Whether a script of that name needs a database is for the repository to say.
+test.each(ADAPTERS.map(({ name }) => name))(
+  "the adapter %s does not give the commands of the integration tests",
+  (adapter) => {
+    const run = "node run.js";
+    const files: Record<string, string> = {
+      "package.json": JSON.stringify({
+        scripts: { test: run, integration: run, databaseReady: run },
+      }),
+      "package-lock.json": "{}",
+    };
+    const result = applyExtensions(
+      config({ adapter }),
+      { adapters: ADAPTERS, profiles: [] },
+      (path) => files[path] ?? null,
+    );
+
+    // The adapter did read the scripts.
+    expect(result.commands.test).toEqual(["npm", "run", "test"]);
+    expect(result.commands.integration).toBeNull();
+    expect(result.commands.databaseReady).toBeNull();
+  },
+);
 
 test("a list is the one of the adapter, of the profiles and of the repository, without repeats", () => {
   const e2e = profile("e2e", { paths: { tests: ["e2e/**"] } });

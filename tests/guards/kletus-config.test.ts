@@ -71,6 +71,8 @@ test("the configuration of this repository is valid and is the expected one", ()
       test: null,
       build: null,
       testRelated: null,
+      integration: null,
+      databaseReady: null,
     },
     paths: {
       tests: [],
@@ -86,7 +88,7 @@ test("the configuration of this repository is valid and is the expected one", ()
     },
     limits: { changedLines: 600, dependencyAge: 7 },
     risk: { level2: [], level3: PROTECTED.map(([pattern]) => pattern) },
-    checks: { notApplicable: ["C03"] },
+    checks: { notApplicable: ["C03", "C14"] },
     markers: {
       testCase: [],
       testSkip: [],
