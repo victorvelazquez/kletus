@@ -85,6 +85,10 @@ test.each([
     '{ "testRelated": ["runner", "{files}", "{files}"] }',
     'must have at most one "{files}" item',
   ],
+  ["commands.integration", '{ "integration": [] }', COMMAND],
+  ["commands.integration", '{ "integration": ["npm", ""] }', COMMAND_ITEM],
+  ["commands.databaseReady", '{ "databaseReady": "pg_isready" }', COMMAND],
+  ["commands.databaseReady", '{ "databaseReady": [1] }', COMMAND_ITEM],
   ["paths.tests", '{ "tests": "tests/**" }', PATTERNS],
   ["paths.tests", '{ "tests": [1] }', PATTERNS],
   ["paths.tests", '{ "tests": ["**.ts"] }', "has an invalid pattern: **.ts"],
@@ -230,6 +234,8 @@ test("the list of keys is the one of the schema", () => {
     "commands.test",
     "commands.build",
     "commands.testRelated",
+    "commands.integration",
+    "commands.databaseReady",
     "paths.tests",
     "paths.manifests",
     "paths.lockfiles",
@@ -298,6 +304,8 @@ const MINIMAL_CONFIG = {
     test: null,
     build: null,
     testRelated: null,
+    integration: null,
+    databaseReady: null,
   },
   paths: {
     tests: [],
@@ -367,6 +375,23 @@ test.each([
     },
   });
 });
+
+// They are not the related tests command: "{files}" is one more argument.
+test.each(["integration", "databaseReady"])(
+  "commands.%s comes out as declared, with any number of {files}",
+  (name) => {
+    const command = ["runner", "{files}", "{files}"];
+    const value = withSection("commands", { [name]: command });
+
+    expect(parseConfig(JSON.stringify(value))).toEqual({
+      ok: true,
+      config: {
+        ...MINIMAL_CONFIG,
+        commands: { ...MINIMAL_CONFIG.commands, [name]: command },
+      },
+    });
+  },
+);
 
 test("the risk paths and the four newer path groups come out as declared", () => {
   const value = {
@@ -476,6 +501,8 @@ test("the complete example is valid", () => {
         test: ["npm", "test"],
         build: null,
         testRelated: null,
+        integration: null,
+        databaseReady: null,
       },
       paths: {
         tests: ["tests/**", "**/*.test.ts"],

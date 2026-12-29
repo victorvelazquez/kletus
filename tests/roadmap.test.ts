@@ -4,7 +4,7 @@ import { hasHeader, tables } from "./helpers/markdown.ts";
 
 const TASK_HEADER = ["ID", "Task", "Status"];
 /** The rows of each task table, in order of appearance. */
-const TASK_ROWS = [12, 16, 9, 15, 8, 11, 10, 13, 4];
+const TASK_ROWS = [12, 16, 9, 16, 8, 11, 10, 13, 4];
 const MILESTONE_HEADER = ["Milestone", "Delivers", "Status"];
 const MILESTONE_ROWS = 6;
 const TASK_ID = /^(?:T|SA)\d+\.\d+$/;

@@ -79,7 +79,7 @@ to E3) and metrics (M1 to M7) are defined in the
 | --- | --- | --- |
 | T2.1 | The `gate` command: reads the configuration from the base branch, computes the risk level and runs its checks | done    |
 | T2.2 | Fail closed: if a check cannot run or the gate errors, the result is "does not pass" | done    |
-| T2.3 | C13 package test suite, C14 integration with a real database and C15 build | pending |
+| T2.3 | C13 package test suite, C14 integration with a real database and C15 build | partial |
 | T2.4 | Self-protection: any change to the configuration, the workflow, the code owners, the agent instructions or the reviewer rules is risk level 3 | done    |
 | T2.5 | GitHub module: status check and a single comment that is updated | pending |
 | T2.6 | Reusable workflow with separate jobs: the one that runs pull request code has no credentials | pending |
@@ -92,6 +92,7 @@ to E3) and metrics (M1 to M7) are defined in the
 | T2.13 | Pull request body generated from the task, with the evidence for each criterion taken from CI | pending |
 | T2.14 | Report mode: a new check warns for a week before it blocks | pending |
 | T2.15 | Retire the previous tooling from the pilot repository, before the pilot | pending |
+| T2.16 | Promotion from staging to production, and urgent fixes, judged by the gate | pending |
 
 ## Milestone 3. Measurement
 
