@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { ADAPTERS } from "../src/adapters/index.js";
 import { run } from "../src/cli.js";
 import { runCheck } from "../src/core/commands/check.js";
+import { runGate } from "../src/core/commands/gate.js";
 import { runRisk } from "../src/core/commands/risk.js";
 import {
   renderJson,
@@ -28,6 +29,7 @@ const manifest = JSON.parse(
 
 const USAGE = `Usage: kletus check [--json] [--base <ref>]
        kletus risk [--json] [--base <ref>]
+       kletus gate [--json] --base <ref> --branch <name>
        kletus --version
 `;
 
@@ -255,7 +257,100 @@ test("the commands judge with the profiles that exist", async () => {
   expect(judged.exitCode).toBe(0);
 });
 
+const GATE = ["gate", "--base", "main", "--branch"];
+
+test("gate ends with 1 for a change over the limit and 0 for a small one", async () => {
+  const over = await run([...GATE, "work"], { cwd: createRepo(601).dir });
+  expect(over).toMatchObject({ exitCode: 1, stderr: "" });
+  const small = await run([...GATE, "work"], { cwd: createRepo(5).dir });
+  expect(small).toMatchObject({ exitCode: 0, stderr: "" });
+});
+
+test("gate ends with 2 outside a repository, with the report on standard output", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "kletus-no-repo-"));
+  folders.push(folder);
+  const result = await run([...GATE, "work"], { cwd: folder });
+  expect(result).toMatchObject({ exitCode: 2, stderr: "" });
+  expect(result.stdout).toContain("kletus gate: incomplete\nError (git): ");
+});
+
+test("gate --json prints its report, and without it the readable one, with the commit", async () => {
+  const repo = createRepo(5);
+  const report = await runGate({
+    cwd: repo.dir,
+    base: "main",
+    branch: "work",
+    extensions: EXTENSIONS,
+  });
+  const json = await run([...GATE, "work", "--json"], { cwd: repo.dir });
+  expect(json.stdout).toBe(renderJson(report));
+  const { stdout } = await run([...GATE, "work"], { cwd: repo.dir });
+  const short = (ref: string): string => repo.git("rev-parse", ref).slice(0, 7);
+  expect(stdout.split("\n").slice(0, 3)).toEqual([
+    "kletus gate: pass",
+    `Base: main (${short("main")}), configuration from the base branch`,
+    `Commit: ${short("work")}`,
+  ]);
+});
+
+test("--base reaches the gate", async () => {
+  const repo = createRepo(5);
+  const commit = repo.git("rev-parse", "main");
+  const result = await run(
+    ["gate", "--json", "--base", commit, "--branch", "work"],
+    { cwd: repo.dir },
+  );
+  expect(result.exitCode).toBe(0);
+  expect(JSON.parse(result.stdout)).toMatchObject({ base: { ref: commit } });
+});
+
+test("--branch reaches the gate, and a name that starts with a hyphen goes after =", async () => {
+  const repo = createRepo(5);
+  repo.git("switch", "--quiet", "main");
+  repo.writeFile(
+    "kletus.json",
+    JSON.stringify({
+      ...MINIMAL,
+      checks: { notApplicable: OTHER_CHECKS.filter((id) => id !== "C27") },
+    }),
+  );
+  repo.commit("Judge the name of the branch");
+  const gate = (...branch: string[]) =>
+    run(["gate", "--base", "main", ...branch], { cwd: repo.dir });
+  expect((await gate("--branch", "fix-a")).exitCode).toBe(0);
+  const bad = await gate("--branch=-a");
+  expect(bad.exitCode).toBe(1);
+  expect(bad.stdout).toContain("The branch `-a` is not named");
+});
+
+test("the gate judges with the adapters and the profiles that exist", async () => {
+  const repo = createRepo(5);
+  repo.git("switch", "--quiet", "main");
+  repo.writeFile(
+    "kletus.json",
+    JSON.stringify({
+      ...MINIMAL,
+      adapter: "typescript",
+      profiles: { ".": ["prisma"] },
+    }),
+  );
+  repo.commit("Declare an adapter and a profile");
+  expect((await run([...GATE, "work"], { cwd: repo.dir })).exitCode).toBe(0);
+});
+
 test.each([
+  [["gate"]],
+  [["gate", "--base", "main"]],
+  [["gate", "--branch", "work"]],
+  [["gate", "--base", "main", "--branch", ""]],
+  [["gate", "--base", "", "--branch", "work"]],
+  [["gate", "--base", "main", "--branch", "-a"]],
+  [["gate", "extra", "--base", "main", "--branch", "work"]],
+  [["check", "--branch", "work"]],
+  [["risk", "--branch", "work"]],
+  [["--version", "--branch", "work"]],
+  [["check", "--branch", ""]],
+  [["--version", "--branch", ""]],
   [["risk", "extra"]],
   [["risk", "--jsno"]],
   [["risk", "--version"]],
