@@ -176,7 +176,13 @@ export function createTypescript({
       return { commands, paths: paths(), markers: markers() };
     },
     commands: {
-      files: ["**/package.json"],
+      files: [
+        "**/package.json",
+        "**/pnpm-workspace.yaml",
+        "**/package-lock.json",
+        "**/npm-shrinkwrap.json",
+        "**/pnpm-lock.yaml",
+      ],
       changed: changesCommands,
     },
     dependencies: {
