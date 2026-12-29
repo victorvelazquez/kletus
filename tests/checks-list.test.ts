@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { CHECKS } from "../src/core/checks/index.js";
 
-test("the real checks, in the order they run", () => {
+test("the real checks, in the order of the report", () => {
   expect(CHECKS.map((check) => check.id)).toEqual([
     "C01",
     "C02",
@@ -15,5 +15,15 @@ test("the real checks, in the order they run", () => {
     "C10",
     "C26",
     "C27",
+  ]);
+});
+
+test("the checks that run a command of the repository say so", () => {
+  const runners = CHECKS.filter((check) => check.runsCode === true);
+  expect(runners.map((check) => check.id)).toEqual([
+    "C02",
+    "C04",
+    "C05",
+    "C06",
   ]);
 });

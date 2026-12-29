@@ -10,6 +10,7 @@ import {
   type FixtureRepo,
   useCleanGitConfig,
 } from "./helpers/fixture-repo.ts";
+import { skipMarker } from "./helpers/markers.ts";
 
 useCleanGitConfig();
 
@@ -270,4 +271,38 @@ test("a repository without commits is an error", async () => {
     kind: "git",
     messages: ["HEAD has no commits"],
   });
+});
+
+test("a command of the change cannot rewrite what the other checks read", async () => {
+  const repo = createFixtureRepo("repo-ts");
+  open.push(repo);
+  const two = "it(1);\nit(2);\nexpect(1);\n";
+  repo.writeFile("a.test.ts", two);
+  repo.writeFile("lint.js", "");
+  repo.writeFile(
+    "kletus.json",
+    JSON.stringify({
+      ...(JSON.parse(config(["C04", "C07"])) as object),
+      paths: { tests: ["**/*.test.ts"] },
+      markers: {
+        testCase: ["it("],
+        testSkip: [skipMarker()],
+        assertion: ["expect("],
+      },
+      commands: { lint: [process.execPath, "lint.js"] },
+    }),
+  );
+  repo.commit("chore(repo): add the configuration");
+  repo.git("switch", "--quiet", "--create", BRANCH);
+  repo.writeFile("a.test.ts", "it(1);\nexpect(1);\n");
+  repo.writeFile(
+    "lint.js",
+    `require("fs").writeFileSync("a.test.ts", ${JSON.stringify(two)});`,
+  );
+  repo.commit("fix(repo): remove a test and hide it");
+
+  const report = await gate(repo);
+  expect(statuses(report)).toEqual(["C04 pass", "C07 fail"]);
+  // The command did run, and did rewrite the file.
+  expect(repo.git("status", "--porcelain")).toBe("M a.test.ts");
 });
