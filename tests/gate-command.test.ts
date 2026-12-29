@@ -2,8 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
+import { type Check, commandCheck } from "../src/core/checks/index.js";
+import { judge } from "../src/core/commands/check.js";
 import { runGate } from "../src/core/commands/gate.js";
-import type { Report } from "../src/core/report/index.js";
+import { exitCode, type Report } from "../src/core/report/index.js";
 import { OTHER_CHECKS } from "./helpers/config.ts";
 import {
   createFixtureRepo,
@@ -18,6 +20,8 @@ const BRANCH = "fix-lines";
 
 const open: FixtureRepo[] = [];
 const folders: string[] = [];
+
+const PASS = { status: "pass" } as const;
 
 afterEach(() => {
   for (const repo of open.splice(0)) repo.cleanup();
@@ -306,3 +310,122 @@ test("a command of the change cannot rewrite what the other checks read", async 
   // The command did run, and did rewrite the file.
   expect(repo.git("status", "--porcelain")).toBe("M a.test.ts");
 });
+
+/** A check of the lint command, with a short time limit. */
+const lint = commandCheck({
+  id: "C04",
+  name: "lint",
+  effects: ["block", "block", "block", "block"],
+  command: "lint",
+  rule: "lint-failed",
+  timeoutMs: 1000,
+});
+
+/** The gate with these checks, on a change that main judges with that lint. */
+function gateWith(
+  checks: Check[],
+  command?: string[],
+  notApplicable: string[] = [],
+): Promise<Report> {
+  const repo = createRepo(
+    JSON.stringify({
+      branches: { production: "main" },
+      ...(command === undefined ? {} : { commands: { lint: command } }),
+      checks: { notApplicable },
+    }),
+  );
+  // What the change declares for itself does not count.
+  repo.writeFile(
+    "kletus.json",
+    JSON.stringify({
+      branches: { production: "main" },
+      commands: { lint: [process.execPath, "--version"] },
+      checks: { notApplicable: ["C04"] },
+    }),
+  );
+  repo.commit("chore(repo): declare a lint that passes");
+  return judge(
+    { cwd: repo.dir, base: "main", gate: { branch: BRANCH } },
+    checks,
+  );
+}
+
+const HANGS = [process.execPath, "-e", "setInterval(() => {}, 1000)"];
+
+test.each([
+  ["hangs", HANGS, "error", "timed out after 1000 ms"],
+  ["does not exist", ["kletus-no-such-tool"], "error", "could not run"],
+  ["is not declared", undefined, "not-covered", "no lint command is declared"],
+])(
+  "a command that %s does not let the change pass",
+  async (_name, command, status, message) => {
+    const report = await gateWith([lint], command);
+    expect(report).toMatchObject({
+      command: "gate",
+      result: "incomplete",
+      checks: [{ id: "C04", status }],
+    });
+    expect(report.checks[0]?.message).toContain(message);
+    expect(exitCode(report)).toBe(2);
+  },
+);
+
+test("a check the base declares not applicable lets the change pass without it", async () => {
+  const report = await gateWith([lint], undefined, ["C04"]);
+  expect(report).toMatchObject({
+    result: "pass",
+    notApplicable: ["C04"],
+    checks: [],
+  });
+});
+
+const broken = (run: () => unknown): Check => ({
+  id: "C50",
+  name: "broken",
+  effects: ["block", "block", "block", "block"],
+  run: run as Check["run"],
+});
+
+test.each<[string, Check, string[], string | null]>([
+  [
+    "throws",
+    broken(() => {
+      throw new Error("boom");
+    }),
+    ["C50 error", "C51 pass"],
+    "boom",
+  ],
+  [
+    "rejects",
+    broken(() => Promise.reject(new Error("boom"))),
+    ["C50 error", "C51 pass"],
+    "boom",
+  ],
+  [
+    "fails without findings",
+    broken(() => ({ status: "fail", findings: [] })),
+    ["C50 error", "C51 pass"],
+    "failed without findings",
+  ],
+  [
+    "has a time limit that a timer cannot hold",
+    { ...broken(() => new Promise(() => undefined)), timeoutMs: 2 ** 31 },
+    ["C50 error", "C51 pass"],
+    "timed out after 2147483648 ms",
+  ],
+  // It breaks the gate itself: no check is in the report.
+  ["answers nothing", broken(() => undefined), [], null],
+])(
+  "a check that %s does not let the change pass",
+  async (_name, check, expected, message) => {
+    const after: Check = { ...broken(() => PASS), id: "C51" };
+    const report = await gateWith([check, after]);
+    expect(report).toMatchObject({ command: "gate", result: "incomplete" });
+    expect(statuses(report)).toEqual(expected);
+    expect(report.checks[0]?.message ?? null).toBe(message);
+    expect(report.error?.kind ?? null).toBe(
+      message === null ? "internal" : null,
+    );
+    expect(exitCode(report)).toBe(2);
+  },
+);

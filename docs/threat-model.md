@@ -22,7 +22,7 @@ are) and `done` (all are).
 | A secret reaches the repository                             | Scanning on the developer machine and in CI                                                                       | T1.8, T0.5           | done    |
 | A made-up or malicious dependency                           | Check C10                                                                                                         | T1.13                | done    |
 | Code in the pull request steals CI credentials              | The job that runs code from the pull request has no credentials                                                   | T2.6                 | pending |
-| A check does not run and nobody notices                     | Fail closed: what did not run does not pass                                                                       | T2.2, SA3.4          | pending |
+| A check does not run and nobody notices                     | Fail closed: what did not run does not pass                                                                       | T2.2, SA3.4          | partial |
 | The agent merges its own work                               | The coordinator does not have the call; the tool or a person merges                                               | SA3.7                | pending |
 | The agent pushes straight to the base branch                | In enforce mode, GitHub rejects it. In safeguard mode, the audit detects it                                       | T2.11, T2.12, T0.9   | pending |
 | A run reads other repositories or secrets on the machine    | Isolation per run                                                                                                 | SA3.11               | pending |
