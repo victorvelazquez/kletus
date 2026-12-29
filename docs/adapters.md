@@ -103,6 +103,8 @@ export interface Adapter {
   defaults(read: ReadFile): AdapterDefaults;
   /** How to read the dependencies of a file and ask a registry about them. */
   dependencies?: DependencySource;
+  /** What tells that a change alters what the declared commands do. */
+  commands?: CommandSource;
 }
 
 export interface AdapterDefaults {
@@ -125,6 +127,10 @@ An adapter may also bring `dependencies`: how to read the dependencies a
 manifest or a lockfile declares, and how to ask the registry of its
 language about each one. Check C10 uses it, and its types are in the same
 file. The `typescript` adapter brings one, for npm and pnpm.
+
+It may also bring `commands`: which files say what a command does, and
+whether a change to one alters it. The signal `command-changed` of the
+[risk level](risk.md) uses it.
 
 An adapter lives in `src/adapters/` and a profile in `src/profiles/`. They
 may import from the core; the core never imports from them. A new language

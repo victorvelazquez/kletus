@@ -23,6 +23,7 @@ export type SignalName =
   | "check-config"
   | "ci-workflow"
   | "code-owners"
+  | "command-changed"
   | "declared-level-3"
   | "gate-config"
   | "migration";
@@ -54,6 +55,7 @@ export const SIGNALS: Readonly<Record<SignalName, Level>> = {
   "check-config": 3,
   "ci-workflow": 3,
   "code-owners": 3,
+  "command-changed": 3,
   "declared-level-3": 3,
   "gate-config": 3,
   migration: 3,
@@ -124,8 +126,17 @@ function assessPath(
   return { docs, names };
 }
 
-export function assessRisk(change: Change, config: Config): Risk {
+/**
+ * The level of the change. rewired are the paths that alter what a declared
+ * command does: their content tells, and not their name.
+ */
+export function assessRisk(
+  change: Change,
+  config: Config,
+  rewired: readonly string[] = [],
+): Risk {
   const raised = new Map<SignalName, Set<string>>();
+  if (rewired.length > 0) raised.set("command-changed", new Set(rewired));
   let docsOnly = true;
   for (const file of change.files) {
     for (const path of [file.path, file.oldPath]) {
