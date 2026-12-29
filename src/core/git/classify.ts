@@ -1,7 +1,7 @@
 // Which groups of paths a file belongs to. A group is a list of patterns that
 // a repository declares, such as its tests or its lockfiles. touched classifies
 // a file by its new path, never by the one it had before a rename; groupsOf
-// classifies the path it receives, and so does isDocumentation.
+// classifies the path it receives, and so do isDocumentation and isTest.
 
 import type { Config, PathGroup } from "../config/index.js";
 import { matches } from "../glob.js";
@@ -38,6 +38,12 @@ export function groupsOf(
     .filter(([, patterns]) => matchesAny(path, patterns))
     .map(([name]) => name)
     .sort();
+}
+
+/** A snapshot is not a test file, also when paths.tests names it. */
+export function isTest(path: string, paths: Config["paths"]): boolean {
+  const groups = groupsOf(path, paths);
+  return groups.includes("tests") && !groups.includes("snapshots");
 }
 
 /** The files of the change whose path matches one of the patterns. */

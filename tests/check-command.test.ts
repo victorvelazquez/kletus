@@ -21,6 +21,7 @@ import {
   type FixtureRepo,
   useCleanGitConfig,
 } from "./helpers/fixture-repo.ts";
+import { skipMarker, typeCastMarker } from "./helpers/markers.ts";
 
 useCleanGitConfig();
 
@@ -630,4 +631,112 @@ test("without a configuration in the base, the source is the one the disk declar
   ]);
 
   expect(context.dependencies).toBe(own);
+});
+
+const CASTS = `const x = y ${typeCastMarker()};\n`.repeat(50);
+
+/** Only these checks run, with a limit of 5 lines. */
+function strict(ids: string[], paths: Record<string, string[]> = {}): unknown {
+  return {
+    ...MINIMAL,
+    adapter: "own",
+    paths: { source: ["**/*.ts"], ...paths },
+    limits: { changedLines: 5 },
+    markers: {
+      typeCast: [typeCastMarker()],
+      testSkip: [skipMarker()],
+      testCase: ["test("],
+      assertion: ["expect("],
+    },
+    checks: { notApplicable: OTHER_CHECKS.filter((id) => !ids.includes(id)) },
+  };
+}
+
+/** The base has the file, and the change renames it, with no commit. */
+function createRename(
+  config: unknown,
+  from: string,
+  to: string,
+  content: string,
+): FixtureRepo {
+  const repo = createRepo(config);
+  repo.git("switch", "--quiet", "main");
+  repo.writeFile(from, content);
+  repo.commit("Add the file");
+  repo.git("switch", "--quiet", "--create", "rename");
+  repo.git("mv", from, to);
+  return repo;
+}
+
+/** An adapter named own that gives these documents. */
+function withDocs(docs: string[]): Adapter {
+  return { name: "own", defaults: () => ({ commands: {}, paths: { docs } }) };
+}
+
+test.each([
+  ["a Markdown file", "notes.md", [], []],
+  ["one of paths.docs", "notes.txt", ["notes.txt"], []],
+  ["one the adapter gives", "notes.txt", [], ["notes.txt"]],
+])(
+  "a document renamed to code counts as new: %s",
+  async (_name, notes, declared, given) => {
+    const config = strict(["C08"], { docs: declared });
+    const repo = createRename(config, notes, "code.ts", CASTS);
+
+    const report = await runCheck({
+      cwd: repo.dir,
+      base: null,
+      extensions: { adapters: [withDocs(given)], profiles: [] },
+    });
+
+    expect(report.result).toBe("blocked");
+    // The level counts the same lines as the checks.
+    expect(report.risk?.signals.map(({ name }) => name)).toContain(
+      "change-too-large",
+    );
+    expect(report.findings.map(({ check, line }) => [check, line])).toEqual([
+      ...Array.from({ length: 50 }, (_, index) => ["C08", index + 1]),
+      ["C09", null],
+    ]);
+  },
+);
+
+test.each([
+  ["code", "helper.ts"],
+  ["a snapshot that paths.tests names too", "helper.snap"],
+])("a file that becomes a test counts as new: %s", async (_name, from) => {
+  const config = strict(["C07", "C08"], {
+    tests: ["**/*.test.ts", "**/*.snap"],
+    snapshots: ["**/*.snap"],
+  });
+  const skipped = `test${skipMarker()}"adds", () => {\n  expect(1);\n});\n`;
+  const repo = createRename(config, from, "helper.test.ts", skipped);
+
+  const report = await runCheck({
+    cwd: repo.dir,
+    base: null,
+    extensions: { adapters: [withDocs([])], profiles: [] },
+  });
+
+  expect(report.result).toBe("blocked");
+  expect(
+    report.findings.map(({ check, rule, file, line }) => [
+      check,
+      rule,
+      file,
+      line,
+    ]),
+  ).toEqual([["C07", "test-skipped", "helper.test.ts", 1]]);
+});
+
+test("the level still looks at the path a document had", async () => {
+  const config = { ...MINIMAL, paths: { source: ["**/*.ts"] } };
+  const repo = createRename(config, "AGENTS.md", "agents.ts", lines(10));
+
+  const report = await runCheck({ cwd: repo.dir, base: null });
+
+  expect(report.risk).toEqual({
+    level: 3,
+    signals: [{ name: "agent-instructions", level: 3, files: ["AGENTS.md"] }],
+  });
 });

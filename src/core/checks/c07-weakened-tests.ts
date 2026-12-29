@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "../config/index.js";
-import { groupsOf, readFileAt } from "../git/index.js";
+import { groupsOf, isTest, readFileAt } from "../git/index.js";
 import type { FileChange } from "../git/index.js";
 import type { Check, CheckFinding, CheckOutcome } from "./contract.js";
 import { justified, utcToday } from "./justification.js";
@@ -35,12 +35,6 @@ const COMPARED = [
 ] as const;
 
 type Paths = Config["paths"];
-
-/** A snapshot is not a test file, also when paths.tests names it. */
-function isTest(path: string, paths: Paths): boolean {
-  const groups = groupsOf(path, paths);
-  return groups.includes("tests") && !groups.includes("snapshots");
-}
 
 /** The message when the file stops being a test; null when it goes on. */
 function goneAs(file: FileChange, paths: Paths): string | null {

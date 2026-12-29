@@ -14,6 +14,7 @@ import type {
   ReadFile,
 } from "../extensions/index.js";
 import {
+  countRevealed,
   findRoot,
   GitError,
   readCleanHead,
@@ -170,7 +171,11 @@ export async function judge(
 
     // The root, never cwd: Git writes the paths of untracked files relative
     // to the folder it is given.
-    const change = readChange(root, base.mergeBase);
+    const change = countRevealed(
+      readChange(root, base.mergeBase),
+      config.paths,
+      (path) => readWorktreeFile(root, path),
+    );
     // The level decides which checks run. It comes from the same
     // configuration the checks get: a change cannot lower its own level.
     const adapter = extensions.adapters.find(

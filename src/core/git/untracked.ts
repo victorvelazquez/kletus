@@ -45,8 +45,8 @@ function readContent(
 
 // A final line ending does not add an empty line, and a "\r" before it is
 // kept, as in the lines of a tracked file.
-function readLines(content: Buffer): AddedLine[] {
-  const texts = content.toString("utf8").split("\n");
+export function splitLines(content: string): AddedLine[] {
+  const texts = content.split("\n");
   if (texts.at(-1) === "") texts.pop();
   return texts.map((text, index) => ({ line: index + 1, text }));
 }
@@ -80,7 +80,7 @@ export function readUntracked(
       oldPath: null,
       status: "added",
       binary,
-      added: binary ? [] : readLines(content),
+      added: binary ? [] : splitLines(content.toString("utf8")),
       deleted: 0,
       ...(link ? { kind: "link" } : {}),
     });
