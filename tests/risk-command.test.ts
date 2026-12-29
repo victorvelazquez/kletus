@@ -195,6 +195,11 @@ test("a renamed file is looked at in both places", async () => {
       repo.git("mv", "a.json", "package.json");
     }),
   ).toEqual([["command-changed", "package.json"]]);
+  expect(
+    await signals({ "a.yaml": "scriptShell: /bin/true\n" }, (repo) => {
+      repo.git("mv", "a.yaml", "pnpm-workspace.yaml");
+    }),
+  ).toEqual([["command-changed", "pnpm-workspace.yaml"]]);
 });
 
 test("a package.json that becomes a link with the same text is level 3", async () => {
@@ -246,12 +251,21 @@ test("a script that only the base changed later is not of the change", async () 
   ).toEqual([["dependency-change", "package.json"]]);
 });
 
-test("a package.json is looked at in any folder", async () => {
-  const paths = ["a/b/package.json", "a/package.json", "package.json"];
+test("each file that says what a command does is looked at, in any folder", async () => {
+  const names = [
+    "npm-shrinkwrap.json",
+    "package-lock.json",
+    "package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+  ];
+  const paths = ["a/b/", "a/", ""].flatMap((folder) =>
+    names.map((name) => folder + name),
+  );
   const files = Object.fromEntries(paths.map((path) => [path, LINT]));
   expect(
     await signals(files, (repo) => {
-      for (const path of paths) repo.writeFile(path, "{}");
+      for (const path of paths) repo.writeFile(path, "{");
     }),
   ).toEqual([["command-changed", ...paths]]);
 });

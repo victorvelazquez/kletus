@@ -53,23 +53,25 @@ and everything under `.agents/`, `.claude/` or `.cursor/`; and, at the root,
 `risk.level3`.
 
 The commands a check runs come from the base branch, but a command such as
-`npm run lint` does what the `package.json` of the change says. With the
+`npm run lint` does what the files of the change say. With the
 `typescript` adapter, these changes raise `command-changed`:
 
 - in a `package.json`: any field but the lists of dependencies and the ones
   that only describe the package, such as `version` or `license`. A new
   `package.json` counts only when it has a `bin` or `directories`;
-- in the dependencies: a package that now comes from a folder, a file or an
-  address and not from the registry. A new package with `workspace:` does not
-  count;
-- a `package.json` that goes away, and one that becomes a symbolic link, that
-  Git treats as binary or that cannot be read.
+- in a `pnpm-workspace.yaml`: anything but the catalogs;
+- in the dependencies or the catalogs: a package that now comes from a
+  folder, a file or an address and not from the registry. A new package with
+  `workspace:` does not count;
+- in a lockfile: a direct dependency that now comes from a folder of the
+  repository. A new lockfile counts against the one its folder had, if any;
+- a `package.json` that goes away, and any of those files that becomes a
+  symbolic link, that Git treats as binary or that cannot be read.
 
 The gate does not follow what a script runs. If yours runs a file, such as
-`node scripts/lint.js`, name it in `risk.level3`. With pnpm, name there
-`pnpm-workspace.yaml` too: its settings can change what a script does. Tools
-also read files such as `.gitignore`, which is not level 3 on its own. With
-the `generic` adapter, name there every file that defines a command.
+`node scripts/lint.js`, name it in `risk.level3`. Tools also read files such
+as `.gitignore`, which is not level 3 on its own. With the `generic`
+adapter, name there every file that defines a command.
 
 A file is documentation when its name ends in `.md` or it matches
 `paths.docs`. Documentation can still raise a signal: a change to
