@@ -10,6 +10,7 @@ import type {
   PathGroup,
 } from "../core/config/index.js";
 import type { Adapter, ReadFile } from "../core/extensions/index.js";
+import { changesCommands } from "./npm-commands.js";
 import { declaredDependencies } from "./npm-files.js";
 import { createNpmLookup } from "./npm-registry.js";
 
@@ -173,6 +174,10 @@ export function createTypescript({
         ];
       }
       return { commands, paths: paths(), markers: markers() };
+    },
+    commands: {
+      files: ["**/package.json"],
+      changed: changesCommands,
     },
     dependencies: {
       declared: declaredDependencies,

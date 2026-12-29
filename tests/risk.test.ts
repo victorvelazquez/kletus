@@ -125,11 +125,13 @@ test.each(CASES)(
   },
 );
 
-test("the cases cover every signal", () => {
-  expect(CASES.map(([name]) => name)).toEqual(Object.keys(SIGNALS));
+test("the cases cover every signal that a path or a size raises", () => {
+  expect(CASES.map(([name]) => name)).toEqual(
+    Object.keys(SIGNALS).filter((name) => name !== "command-changed"),
+  );
 });
 
-test("the signals are the fifteen of the design, each with its level", () => {
+test("the signals are the sixteen that exist, each with its level", () => {
   expect(SIGNALS).toEqual({
     "empty-change": 0,
     "docs-only": 0,
@@ -143,6 +145,7 @@ test("the signals are the fifteen of the design, each with its level", () => {
     "check-config": 3,
     "ci-workflow": 3,
     "code-owners": 3,
+    "command-changed": 3,
     "declared-level-3": 3,
     "gate-config": 3,
     migration: 3,
@@ -405,3 +408,13 @@ test.each([
     }
   },
 );
+
+test("the paths that alter a command raise level 3, sorted", () => {
+  const change = { files: [file("b/package.json"), file("a/package.json")] };
+  const judged = config({ paths: { manifests: ["**/package.json"] } });
+  expect(
+    assessRisk(change, judged, ["b/package.json", "a/package.json"]),
+  ).toEqual(
+    expected(3, ["command-changed", "a/package.json", "b/package.json"]),
+  );
+});

@@ -8,7 +8,11 @@ import type { Check, CheckContext } from "../checks/index.js";
 import { CONFIG_FILE, parseConfig } from "../config/index.js";
 import type { Config, KnownNames } from "../config/index.js";
 import { applyExtensions, NO_EXTENSIONS } from "../extensions/index.js";
-import type { Extensions, ReadFile } from "../extensions/index.js";
+import type {
+  CommandSource,
+  Extensions,
+  ReadFile,
+} from "../extensions/index.js";
 import {
   findRoot,
   GitError,
@@ -18,7 +22,8 @@ import {
   readWorktreeFile,
   resolveBase,
 } from "../git/index.js";
-import type { Base } from "../git/index.js";
+import type { Base, Change } from "../git/index.js";
+import { matches } from "../glob.js";
 import { buildReport, failureReport } from "../report/index.js";
 import type { Report } from "../report/index.js";
 import { assessRisk } from "../risk/index.js";
@@ -57,6 +62,40 @@ function parse(text: string, where: string, known: KnownNames): Config {
         : `${where}: ${problem.key}: ${problem.message}`,
     ),
   );
+}
+
+/**
+ * The paths of the change that alter what a declared command does. A renamed
+ * file is one that goes away and one that arrives.
+ */
+function rewired(
+  root: string,
+  mergeBase: string,
+  change: Change,
+  source: CommandSource | undefined,
+): string[] {
+  if (source === undefined) return [];
+  const before: ReadFile = (path) => readFileAt(root, mergeBase, path);
+  const after: ReadFile = (path) => readWorktreeFile(root, path);
+  const read = (path: string): boolean =>
+    source.files.some((pattern) => matches(path, pattern));
+  // The disk can still answer for a path that went away, such as one under a
+  // folder that is now a link to another folder.
+  const goneAlters = (path: string): boolean =>
+    read(path) && source.changed(path, before, () => null);
+  return change.files.flatMap(({ path, oldPath, status, kind, binary }) => {
+    // A link can say something else later, when only its target changes, and
+    // nobody sees the lines of a binary file.
+    const unseen = kind !== undefined || binary;
+    const alters =
+      status === "deleted"
+        ? goneAlters(path)
+        : read(path) && (unseen || source.changed(path, before, after));
+    return [
+      ...(alters ? [path] : []),
+      ...(oldPath !== null && goneAlters(oldPath) ? [oldPath] : []),
+    ];
+  });
 }
 
 /**
@@ -134,15 +173,21 @@ export async function judge(
     const change = readChange(root, base.mergeBase);
     // The level decides which checks run. It comes from the same
     // configuration the checks get: a change cannot lower its own level.
-    const risk = assessRisk(change, config);
+    const adapter = extensions.adapters.find(
+      (item) => item.name === declared.adapter,
+    );
+    const risk = assessRisk(
+      change,
+      config,
+      rewired(root, base.mergeBase, change, adapter?.commands),
+    );
     const context: CheckContext = { root, base, config, change };
     if (gate !== undefined) context.branch = gate.branch;
     // From the adapter of that configuration too: a change cannot choose who
     // looks at its dependencies.
-    const dependencies = extensions.adapters.find(
-      (adapter) => adapter.name === declared.adapter,
-    )?.dependencies;
-    if (dependencies !== undefined) context.dependencies = dependencies;
+    if (adapter?.dependencies !== undefined) {
+      context.dependencies = adapter.dependencies;
+    }
     const runs = await runChecks(checks, context, risk.level);
     return buildReport({
       command,

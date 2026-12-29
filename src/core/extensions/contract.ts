@@ -52,11 +52,23 @@ export interface DependencySource {
   ): Promise<DependencyFacts[]>;
 }
 
+export interface CommandSource {
+  /** The files that say what a command does, such as its scripts. */
+  files: readonly string[];
+  /**
+   * True when the commands do not do the same with the file of one version of
+   * the repository as with the one of the other.
+   */
+  changed(path: string, before: ReadFile, after: ReadFile): boolean;
+}
+
 export interface Adapter {
   name: string;
   defaults(read: ReadFile): AdapterDefaults;
   /** How to read the dependencies of a file and ask a registry about them. */
   dependencies?: DependencySource;
+  /** What tells that a change alters what the declared commands do. */
+  commands?: CommandSource;
 }
 
 export interface Profile {
