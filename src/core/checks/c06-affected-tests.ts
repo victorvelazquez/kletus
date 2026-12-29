@@ -5,10 +5,11 @@
 import type { Config } from "../config/index.js";
 import { groupsOf, isDocumentation } from "../git/index.js";
 import type { Change } from "../git/index.js";
-import { lastLines } from "./command-check.js";
+import { commandOutcome } from "./command-check.js";
 import type { Check } from "./contract.js";
 import { relatedTests } from "./related-tests.js";
 import { runCommand } from "./run-command.js";
+import { runSuite } from "./suite.js";
 
 /** The longest command line of the related tests, in bytes. */
 const MAX_COMMAND_BYTES = 100_000;
@@ -63,29 +64,23 @@ export const affectedTests: Check = {
   effects: [null, "block", "block", "block"],
   timeoutMs: 300_000,
   runsCode: true,
-  async run({ config, change, root }, signal) {
-    const chosen = choose(config, change);
-    if (chosen === null) return { status: "pass" };
-    const command = chosen === "all" ? config.commands.test : chosen;
-    if (command === null) {
+  async run(context, signal) {
+    const { config, change, root } = context;
+    const related = choose(config, change);
+    if (related === null) return { status: "pass" };
+    const ran =
+      related === "all"
+        ? await runSuite(context, signal)
+        : {
+            command: related,
+            result: await runCommand(related, { cwd: root, signal }),
+          };
+    if (ran === null) {
       return { status: "not-covered", message: "no test command is declared" };
     }
-    const result = await runCommand(command, { cwd: root, signal });
-    if (result.code === 0) return { status: "pass" };
-    const output = lastLines(result.output);
-    return {
-      status: "fail",
-      findings: [
-        {
-          file: null,
-          line: null,
-          rule: "tests-failed",
-          message: `The tests ended with code ${String(result.code)}.`,
-          fix: `Run \`${command.join(" ")}\`, fix what it reports and run check again.`,
-          patch: null,
-        },
-      ],
-      ...(output === "" ? {} : { output }),
-    };
+    return commandOutcome(ran.command, ran.result, {
+      rule: "tests-failed",
+      what: "The tests",
+    });
   },
 };

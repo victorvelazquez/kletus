@@ -13,6 +13,9 @@ export const OTHER_CHECKS = [
   "C07",
   "C08",
   "C10",
+  "C13",
+  "C14",
+  "C15",
   "C26",
   "C27",
 ];

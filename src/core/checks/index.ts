@@ -39,6 +39,8 @@ import {
   createNewDependencies,
   newDependencies,
 } from "./c10-new-dependencies.js";
+import { testSuite } from "./c13-suite.js";
+import { build } from "./c15-build.js";
 import { commitMessage, TYPES } from "./c26-commit-message.js";
 import { branchName } from "./c27-branch-name.js";
 import type { Check } from "./contract.js";
@@ -46,6 +48,7 @@ import type { Check } from "./contract.js";
 export {
   affectedTests,
   branchName,
+  build,
   changeSize,
   commitMessage,
   countedLines,
@@ -59,13 +62,13 @@ export {
   lint,
   newDependencies,
   secrets,
+  testSuite,
   types,
   TYPES,
   weakenedTests,
 };
 
-/** The real checks, in the order of the report. */
-export const CHECKS: readonly Check[] = [
+const FAST: readonly Check[] = [
   secrets,
   format,
   linkedTask,
@@ -76,6 +79,16 @@ export const CHECKS: readonly Check[] = [
   exceptions,
   changeSize,
   newDependencies,
-  commitMessage,
-  branchName,
+];
+const NAMES: readonly Check[] = [commitMessage, branchName];
+
+/** The checks of the check command, in the order of the report. */
+export const CHECKS: readonly Check[] = [...FAST, ...NAMES];
+
+/** The checks of the gate: the same ones, and the ones that take longer. */
+export const GATE_CHECKS: readonly Check[] = [
+  ...FAST,
+  testSuite,
+  build,
+  ...NAMES,
 ];

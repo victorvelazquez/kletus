@@ -38,12 +38,32 @@ gate does not start, and ends as `incomplete`, when:
 - the clone is shallow, because it can hide commits of the change. With
   `actions/checkout`, set `fetch-depth: 0`.
 
-The checks that run a command of the repository, C02, C04, C05 and C06, run
-after the ones that only read. A command runs code of the change, and that
-code could rewrite a file before another check reads it.
+The checks that run a command of the repository, C02, C04, C05, C06, C13
+and C15, run after the ones that only read. A command runs code of the
+change, and that code could rewrite a file before another check reads it.
 
 That is not enough on its own: the code of the change runs as the same user
 as the gate. The workflow has to keep credentials away from that job.
+
+## C13, the whole suite, and C15, the build
+
+Two checks run only in the gate, at levels 2 and 3. Each one blocks when its
+command ends with a code other than 0, and has a time limit of five
+minutes.
+
+| Check | Command          | Rule           |
+| ----- | ---------------- | -------------- |
+| C13   | `commands.test`  | `suite-failed` |
+| C15   | `commands.build` | `build-failed` |
+
+The suite runs once. When C06 needs the whole suite, C13 takes its result:
+if the suite fails, both report it, and if it takes longer than the limit,
+both end in an error. The limit cannot be changed: with a suite or a build
+that always takes longer, the gate always ends as `incomplete`.
+
+A repository where nothing is built has no `commands.build`, and the gate
+ends as `incomplete` until its `kletus.json` names C15 in
+`checks.notApplicable`. The same goes for C13 without `commands.test`.
 
 ## What cannot run does not pass
 

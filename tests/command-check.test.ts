@@ -61,7 +61,7 @@ function finding(command: string[], code: number): unknown {
     line: null,
     rule: "test-failed",
     message: `The format command ended with code ${String(code)}.`,
-    fix: `Run \`${command.join(" ")}\`, fix what it reports and run check again.`,
+    fix: `Run \`${command.join(" ")}\`, fix what it reports and try again.`,
     patch: null,
   };
 }
@@ -212,7 +212,7 @@ test("a check built with another command names it when it fails", async () => {
         line: null,
         rule: "lint-failed",
         message: "The lint command ended with code 2.",
-        fix: `Run \`${command.join(" ")}\`, fix what it reports and run check again.`,
+        fix: `Run \`${command.join(" ")}\`, fix what it reports and try again.`,
         patch: null,
       },
     ],
