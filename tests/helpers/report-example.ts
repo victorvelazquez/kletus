@@ -13,6 +13,7 @@ export const EXAMPLE_REPORT: Report = {
     commit: EXAMPLE_COMMIT,
     mergeBase: EXAMPLE_COMMIT,
   },
+  head: null,
   config: "base",
   risk: {
     level: 2,

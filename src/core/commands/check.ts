@@ -1,7 +1,7 @@
 // The check command: judges the change on disk against the base branch, with
 // the configuration the base branch has. It decides; src/cli.ts reads the
 // arguments and writes the output. The risk command takes the same steps
-// through judge, with no checks.
+// through judge, with no checks, and so does the gate, on a commit.
 
 import { CHECKS, runChecks } from "../checks/index.js";
 import type { Check, CheckContext } from "../checks/index.js";
@@ -12,6 +12,7 @@ import type { Extensions, ReadFile } from "../extensions/index.js";
 import {
   findRoot,
   GitError,
+  readCleanHead,
   readChange,
   readFileAt,
   readWorktreeFile,
@@ -38,6 +39,11 @@ export interface JudgeOptions {
   base: string | null;
   /** The adapters and the profiles that exist. By default, none. */
   extensions?: Extensions;
+  /**
+   * Set by the gate, which judges a commit and trusts only the base: the name
+   * of the branch of the change, which HEAD does not tell in CI.
+   */
+  gate?: { branch: string };
 }
 
 /** The configuration in a text. where says which file it is, for the messages. */
@@ -67,9 +73,12 @@ export async function judge(
     adapters: extensions.adapters.map((adapter) => adapter.name),
     profiles: extensions.profiles.map((profile) => profile.name),
   };
+  const { gate } = options;
+  const command = gate === undefined ? "check" : "gate";
   let base: Base | undefined;
   try {
     const root = findRoot(options.cwd);
+    const head = gate === undefined ? null : readCleanHead(root);
 
     let worktree: Config | null = null;
     if (options.base === null) {
@@ -95,6 +104,9 @@ export async function judge(
     if (atBase !== null) {
       declared = parse(atBase, `${CONFIG_FILE} at ${base.ref}`, known);
       source = "base";
+    } else if (gate !== undefined) {
+      // The one on disk is the one of the change.
+      throw new ConfigError([`${CONFIG_FILE}: not found at ${base.ref}`]);
     } else if (worktree !== null) {
       declared = worktree;
       source = "worktree";
@@ -124,6 +136,7 @@ export async function judge(
     // configuration the checks get: a change cannot lower its own level.
     const risk = assessRisk(change, config);
     const context: CheckContext = { root, base, config, change };
+    if (gate !== undefined) context.branch = gate.branch;
     // From the adapter of that configuration too: a change cannot choose who
     // looks at its dependencies.
     const dependencies = extensions.adapters.find(
@@ -132,7 +145,9 @@ export async function judge(
     if (dependencies !== undefined) context.dependencies = dependencies;
     const runs = await runChecks(checks, context, risk.level);
     return buildReport({
+      command,
       base,
+      head,
       config: source,
       risk,
       notApplicable: config.checks.notApplicable,
@@ -140,13 +155,14 @@ export async function judge(
     });
   } catch (error) {
     if (error instanceof ConfigError) {
-      return failureReport("config", error.messages, base);
+      return failureReport("config", error.messages, base, command);
     }
     const message = error instanceof Error ? error.message : String(error);
     return failureReport(
       error instanceof GitError ? "git" : "internal",
       [message],
       base,
+      command,
     );
   }
 }

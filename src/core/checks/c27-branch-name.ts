@@ -13,8 +13,8 @@ export const branchName: Check = {
   id: "C27",
   name: "branch-name",
   effects: ["block", "block", "block", "block"],
-  run({ root }) {
-    const branch = currentBranch(root);
+  run({ root, branch: given }) {
+    const branch = given ?? currentBranch(root);
     if (branch === null) {
       return { status: "not-covered", message: "HEAD is not on a branch" };
     }

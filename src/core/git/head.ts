@@ -1,3 +1,6 @@
+import { printable } from "../checks/printable.js";
+import { findCommit } from "./base.js";
+import { readChange } from "./diff.js";
 import { decodeStrict, GitError, runGit, tryGit } from "./git.js";
 
 const BRANCHES = "refs/heads/";
@@ -48,4 +51,29 @@ export function readCommits(root: string, from: string): Commit[] {
       subject: subject.join("\t"),
     };
   });
+}
+
+/**
+ * The commit HEAD points to, when it is all there is to judge: the clone has
+ * the whole history, and what is on disk is what the commit has. Throws when
+ * it is not.
+ */
+export function readCleanHead(root: string): string {
+  // A shallow clone can hide commits of the change without an error.
+  const shallow = decodeStrict(
+    runGit(root, ["rev-parse", "--is-shallow-repository"]),
+  );
+  if (shallow !== "false\n") {
+    throw new GitError("the clone is shallow: fetch the whole history");
+  }
+  const head = findCommit(root, "HEAD");
+  if (head === null) throw new GitError("HEAD has no commits");
+  const [first, ...rest] = readChange(root, head).files;
+  if (first !== undefined) {
+    const more = rest.length === 0 ? "" : ` and ${String(rest.length)} more`;
+    throw new GitError(
+      `the working tree is not what HEAD has: ${printable(first.path)}${more}`,
+    );
+  }
+  return head;
 }

@@ -36,7 +36,11 @@ export function contextLines(
  * and one per output.
  */
 export function renderText(report: Report): string {
-  const lines = [`kletus check: ${report.result}`, ...contextLines(report)];
+  const lines = [
+    `kletus ${report.command}: ${report.result}`,
+    ...contextLines(report),
+    ...(report.head === null ? [] : [`Commit: ${report.head.slice(0, 7)}`]),
+  ];
   if (report.risk !== null) {
     const signals = report.risk.signals.map((signal) => signal.name);
     lines.push(
