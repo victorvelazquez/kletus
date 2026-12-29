@@ -1,0 +1,45 @@
+# The gate command
+
+`kletus gate` judges a pull request in CI. It runs the checks of
+[`check`](check.md) at the [risk level](risk.md) of the change, and trusts
+less than `check` does: whoever wrote the change does not choose the rules.
+
+No workflow runs it yet: the tasks of milestone 2 of the
+[roadmap](roadmap.md) build one.
+
+## Usage
+
+    kletus gate [--json] --base <ref> --branch <name>
+
+| Option            | Effect                                                   |
+| ----------------- | -------------------------------------------------------- |
+| `--json`          | Prints the report as JSON instead of text                |
+| `--base <ref>`    | The commit or the branch the pull request goes into      |
+| `--branch <name>` | The name of the branch of the pull request, for C03, C27 |
+
+`--base` and `--branch` are required: in CI, `HEAD` is not on a branch, and
+the gate does not guess. Write `--branch=<name>`, with the equals sign: a
+name that starts with a hyphen is a usage error without it. The name of a
+branch is text that whoever opens the pull request writes. In a workflow,
+pass it through an environment variable, never inside the script.
+
+## What it judges
+
+The gate judges the commit `HEAD` points to: the last commit of the branch,
+or the merge commit GitHub makes for a pull request. The report names it in
+`head`. The change is what that commit has since it left the base.
+
+The configuration is the `kletus.json` of the base, and only that one. The
+gate does not start, and ends as `incomplete`, when:
+
+- the base has no `kletus.json`, even if the change brings one;
+- something on disk is not in the commit: an edit, or a new file that Git
+  does not ignore;
+- the clone is shallow, because it can hide commits of the change. With
+  `actions/checkout`, set `fetch-depth: 0`.
+
+## The report
+
+The report and the exit codes are the ones of
+[`check`](check.md#the-report), with `gate` in `command`. Any code other
+than 0 means that the change does not pass.

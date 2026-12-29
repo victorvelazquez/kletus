@@ -17,7 +17,7 @@ are) and `done` (all are).
 
 | Threat                                                      | What stops it                                                                                                     | Tasks                | Status  |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------------- | ------- |
-| The agent loosens the rules to pass                         | The gate judges with the configuration of the base branch, and every change to those paths is risk level 3        | T2.1, T2.4           | pending |
+| The agent loosens the rules to pass                         | The gate judges with the configuration of the base branch, and every change to those paths is risk level 3        | T2.1, T2.4           | partial |
 | The agent weakens tests or disables rules                   | Checks C07 and C08                                                                                                | T1.10, T1.11         | done    |
 | A secret reaches the repository                             | Scanning on the developer machine and in CI                                                                       | T1.8, T0.5           | done    |
 | A made-up or malicious dependency                           | Check C10                                                                                                         | T1.13                | done    |

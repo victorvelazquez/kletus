@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { ADAPTERS } from "./adapters/index.js";
 import { runCheck } from "./core/commands/check.js";
+import { runGate } from "./core/commands/gate.js";
 import { runRisk } from "./core/commands/risk.js";
 import {
   EXIT,
@@ -13,6 +14,7 @@ import {
   renderText,
   riskExitCode,
 } from "./core/report/index.js";
+import type { Report } from "./core/report/index.js";
 import { PROFILES } from "./profiles/index.js";
 
 export interface CliResult {
@@ -23,13 +25,15 @@ export interface CliResult {
 
 const USAGE = `Usage: kletus check [--json] [--base <ref>]
        kletus risk [--json] [--base <ref>]
+       kletus gate [--json] --base <ref> --branch <name>
        kletus --version
 `;
 
 type Command =
   | { name: "version" }
   | { name: "check"; json: boolean; base: string | null }
-  | { name: "risk"; json: boolean; base: string | null };
+  | { name: "risk"; json: boolean; base: string | null }
+  | { name: "gate"; json: boolean; base: string; branch: string };
 
 // Read at run time, relative to this file, so package.json stays outside the
 // compilation root and the build emits dist/cli.js.
@@ -58,6 +62,7 @@ function readCommand(args: readonly string[]): Command | null {
         version: { type: "boolean" },
         json: { type: "boolean" },
         base: { type: "string" },
+        branch: { type: "string" },
       },
       strict: true,
       allowPositionals: true,
@@ -72,18 +77,32 @@ function readCommand(args: readonly string[]): Command | null {
     const alone =
       positionals.length === 0 &&
       values.json === undefined &&
-      values.base === undefined;
+      values.base === undefined &&
+      values.branch === undefined;
     return alone ? { name: "version" } : null;
   }
   const [name] = positionals;
-  if (positionals.length !== 1 || (name !== "check" && name !== "risk")) {
+  if (positionals.length !== 1 || values.base === "") return null;
+  const json = values.json === true;
+  const { base, branch } = values;
+  if (name === "gate") {
+    // The gate guesses neither of them.
+    if (base === undefined || branch === undefined || branch === "") {
+      return null;
+    }
+    return { name, json, base, branch };
+  }
+  if ((name !== "check" && name !== "risk") || branch !== undefined) {
     return null;
   }
-  if (values.base === "") return null;
+  return { name, json, base: base ?? null };
+}
+
+function judged(report: Report, { json }: { json: boolean }): CliResult {
   return {
-    name,
-    json: values.json === true,
-    base: values.base ?? null,
+    exitCode: exitCode(report),
+    stdout: json ? renderJson(report) : renderText(report),
+    stderr: "",
   };
 }
 
@@ -99,11 +118,13 @@ export async function run(
     return { exitCode: EXIT.pass, stdout: `${readVersion()}\n`, stderr: "" };
   }
   // The report always goes to standard output, also when it is incomplete.
-  const where = {
-    cwd: options.cwd ?? process.cwd(),
-    base: command.base,
-    extensions: { adapters: ADAPTERS, profiles: PROFILES },
-  };
+  const cwd = options.cwd ?? process.cwd();
+  const extensions = { adapters: ADAPTERS, profiles: PROFILES };
+  if (command.name === "gate") {
+    const { base, branch } = command;
+    return judged(await runGate({ cwd, base, branch, extensions }), command);
+  }
+  const where = { cwd, base: command.base, extensions };
   if (command.name === "risk") {
     const result = await runRisk(where);
     return {
@@ -112,12 +133,7 @@ export async function run(
       stderr: "",
     };
   }
-  const report = await runCheck(where);
-  return {
-    exitCode: exitCode(report),
-    stdout: command.json ? renderJson(report) : renderText(report),
-    stderr: "",
-  };
+  return judged(await runCheck(where), command);
 }
 
 if (import.meta.main) {

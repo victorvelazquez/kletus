@@ -138,7 +138,8 @@ and the report says so.
 
 `check` helps whoever writes a change; it is not a guard. The name of the
 base branch comes from the `kletus.json` on disk, or from `--base`, so
-whoever runs it chooses what the change is compared with.
+whoever runs it chooses what the change is compared with. In CI,
+[`gate`](gate.md) judges.
 
 ## The risk level
 
