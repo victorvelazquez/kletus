@@ -1,8 +1,9 @@
 # The gate command
 
 `kletus gate` judges a pull request in CI. It runs the checks of
-[`check`](check.md) at the [risk level](risk.md) of the change, and trusts
-less than `check` does: whoever wrote the change does not choose the rules.
+[`check`](check.md), and two more, at the [risk level](risk.md) of the
+change. It trusts less than `check` does: whoever wrote the change does not
+choose the rules.
 
 No workflow runs it yet: the tasks of milestone 2 of the
 [roadmap](roadmap.md) build one.

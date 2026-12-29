@@ -197,3 +197,20 @@ test("a suite that C06 had to stop is an error of C13 too, at once", async () =>
   ]);
   expect(ran()).toEqual(["suite"]);
 });
+
+test("a suite that C13 started stops when C13 is stopped", async () => {
+  // Without the signal, the suite ends well after three seconds.
+  const commands = { test: logged("suite", "setTimeout(() => {}, 3000);") };
+  const controller = new AbortController();
+  const outcome = testSuite.run(context(SOURCE, commands), controller.signal);
+  const stopped = expect(outcome).rejects.toThrow(
+    `${process.execPath} was stopped`,
+  );
+  await vi.waitFor(() => {
+    expect(ran()).toEqual(["suite"]);
+  });
+  const start = performance.now();
+  controller.abort();
+  await stopped;
+  expect(performance.now() - start).toBeLessThan(1500);
+});
