@@ -45,6 +45,17 @@ code could rewrite a file before another check reads it.
 That is not enough on its own: the code of the change runs as the same user
 as the gate. The workflow has to keep credentials away from that job.
 
+## What cannot run does not pass
+
+The gate fails closed. The result is `incomplete`, with exit code 2, when a
+blocking check hangs, runs a command that does not exist, breaks or cannot
+look, and when the gate itself breaks. A check that applies and is not
+covered stops the change too, unless the `kletus.json` of the base names it
+in `checks.notApplicable`: what the change declares there does not count.
+
+Each check has a time limit, and the gate as a whole has none. The job that
+runs it needs its own `timeout-minutes`.
+
 ## The report
 
 The report and the exit codes are the ones of
