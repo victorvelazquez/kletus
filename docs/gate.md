@@ -38,6 +38,13 @@ gate does not start, and ends as `incomplete`, when:
 - the clone is shallow, because it can hide commits of the change. With
   `actions/checkout`, set `fetch-depth: 0`.
 
+The checks that run a command of the repository, C02, C04, C05 and C06, run
+after the ones that only read. A command runs code of the change, and that
+code could rewrite a file before another check reads it.
+
+That is not enough on its own: the code of the change runs as the same user
+as the gate. The workflow has to keep credentials away from that job.
+
 ## The report
 
 The report and the exit codes are the ones of

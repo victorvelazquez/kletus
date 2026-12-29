@@ -64,7 +64,7 @@ export {
   weakenedTests,
 };
 
-/** The real checks, in the order they run. */
+/** The real checks, in the order of the report. */
 export const CHECKS: readonly Check[] = [
   secrets,
   format,

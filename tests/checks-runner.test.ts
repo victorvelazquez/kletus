@@ -401,3 +401,39 @@ test.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
 test("a check that does not declare a time limit has no such key", () => {
   expect("timeoutMs" in check("T01", () => PASS)).toBe(false);
 });
+
+test("the checks that run code of the change go last, and the runs keep the order of the list", async () => {
+  const order: string[] = [];
+  const noted = (id: string, rest: Partial<Check> = {}): Check =>
+    check(
+      id,
+      () => {
+        order.push(id);
+        return PASS;
+      },
+      rest,
+    );
+  const checks = [
+    noted("T04", { runsCode: true }),
+    noted("T02"),
+    noted("T03", { runsCode: true }),
+    noted("T01"),
+  ];
+
+  const runs = await runChecks(checks, CONTEXT, 3);
+
+  expect(order).toEqual(["T02", "T01", "T04", "T03"]);
+  expect(runs.map(({ id }) => id)).toEqual(["T04", "T02", "T03", "T01"]);
+});
+
+test("a check without an effect at the level does not stop the ones after it", async () => {
+  const skipped = { effects: [null, null, null, null] } as const;
+  const checks = [
+    check("T01", () => PASS, { ...skipped, runsCode: true }),
+    check("T02", () => PASS, { runsCode: true }),
+    check("T03", () => PASS, skipped),
+    check("T04", () => PASS),
+  ];
+  const runs = await runChecks(checks, CONTEXT, 3);
+  expect(runs.map(({ id }) => id)).toEqual(["T02", "T04"]);
+});

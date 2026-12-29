@@ -110,10 +110,12 @@ function toRun(check: Check, effect: Effect, outcome: CheckOutcome): CheckRun {
 }
 
 /**
- * Runs the checks that have an effect at the level, one at a time and in the
- * order of the list. The effect of a run comes from the check and the level,
- * never from what the check returns. A check the configuration declares not
- * applicable does not run and leaves no run.
+ * Runs the checks that have an effect at the level, one at a time: first the
+ * ones that only read, then the ones that run code of the change, which could
+ * rewrite what the others read. The runs come in the order of the list. The
+ * effect of a run comes from the check and the level, never from what the
+ * check returns. A check the configuration declares not applicable does not
+ * run and leaves no run.
  */
 export async function runChecks(
   checks: readonly Check[],
@@ -124,14 +126,16 @@ export async function runChecks(
   const defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
   validate(checks, defaultTimeoutMs);
   const { notApplicable } = context.config.checks;
-  const runs: CheckRun[] = [];
-  for (const check of checks) {
+  const runs = new Map<Check, CheckRun>();
+  const readers = checks.filter((check) => check.runsCode !== true);
+  const runners = checks.filter((check) => check.runsCode === true);
+  for (const check of [...readers, ...runners]) {
     const effect = check.effects[level];
     if (effect === null) continue;
     if (notApplicable.includes(check.id)) continue;
     const timeoutMs = check.timeoutMs ?? defaultTimeoutMs;
     const outcome = await runOne(check, context, timeoutMs);
-    runs.push(toRun(check, effect, outcome));
+    runs.set(check, toRun(check, effect, outcome));
   }
-  return runs;
+  return checks.flatMap((check) => runs.get(check) ?? []);
 }

@@ -69,6 +69,11 @@ export interface Check {
     Effect | null,
     Effect | null,
   ];
+  /**
+   * True when it runs a command of the repository, and so code of the change.
+   * It runs after every check that only reads.
+   */
+  runsCode?: true;
   /** Overrides the default time limit. */
   timeoutMs?: number;
   /**

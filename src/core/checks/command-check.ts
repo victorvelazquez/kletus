@@ -33,6 +33,7 @@ export function commandCheck(spec: {
     id: spec.id,
     name: spec.name,
     effects: spec.effects,
+    runsCode: true,
     async run({ config, root }, signal) {
       const command = config.commands[spec.command];
       if (command === null) {

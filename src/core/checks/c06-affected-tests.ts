@@ -62,6 +62,7 @@ export const affectedTests: Check = {
   name: "affected-tests",
   effects: [null, "block", "block", "block"],
   timeoutMs: 300_000,
+  runsCode: true,
   async run({ config, change, root }, signal) {
     const chosen = choose(config, change);
     if (chosen === null) return { status: "pass" };
