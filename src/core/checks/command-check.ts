@@ -18,12 +18,13 @@ export function lastLines(text: string): string {
 /**
  * What the exit code of a command says: 0 passes, and any other code is one
  * finding about the whole change, with the end of what the command wrote.
- * what is the start of its message: "The lint command".
+ * what is the start of its message: "The lint command". fix is what to do,
+ * when it is not to run the command and fix what it reports.
  */
 export function commandOutcome(
   command: readonly string[],
   result: CommandResult,
-  { rule, what }: { rule: string; what: string },
+  { rule, what, fix }: { rule: string; what: string; fix?: string },
 ): CheckOutcome {
   if (result.code === 0) return { status: "pass" };
   const output = lastLines(result.output);
@@ -35,7 +36,9 @@ export function commandOutcome(
         line: null,
         rule,
         message: `${what} ended with code ${String(result.code)}.`,
-        fix: `Run \`${command.join(" ")}\`, fix what it reports and try again.`,
+        fix:
+          fix ??
+          `Run \`${command.join(" ")}\`, fix what it reports and try again.`,
         patch: null,
       },
     ],

@@ -40,6 +40,7 @@ import {
   newDependencies,
 } from "./c10-new-dependencies.js";
 import { testSuite } from "./c13-suite.js";
+import { integration } from "./c14-integration.js";
 import { build } from "./c15-build.js";
 import { commitMessage, TYPES } from "./c26-commit-message.js";
 import { branchName } from "./c27-branch-name.js";
@@ -58,6 +59,7 @@ export {
   createWeakenedTests,
   exceptions,
   format,
+  integration,
   linkedTask,
   lint,
   newDependencies,
@@ -89,6 +91,7 @@ export const CHECKS: readonly Check[] = [...FAST, ...NAMES];
 export const GATE_CHECKS: readonly Check[] = [
   ...FAST,
   testSuite,
+  integration,
   build,
   ...NAMES,
 ];
