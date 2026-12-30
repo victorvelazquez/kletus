@@ -2,8 +2,9 @@
 // and the check reads only its exit code.
 
 import type { CommandName } from "../config/index.js";
-import type { Check } from "./contract.js";
+import type { Check, CheckOutcome } from "./contract.js";
 import { runCommand } from "./run-command.js";
+import type { CommandResult } from "./run-command.js";
 
 const MAX_LINES = 100;
 const MAX_CHARACTERS = 20_000;
@@ -12,6 +13,34 @@ const MAX_CHARACTERS = 20_000;
 export function lastLines(text: string): string {
   const body = text.endsWith("\n") ? text.slice(0, -1) : text;
   return body.split("\n").slice(-MAX_LINES).join("\n").slice(-MAX_CHARACTERS);
+}
+
+/**
+ * What the exit code of a command says: 0 passes, and any other code is one
+ * finding about the whole change, with the end of what the command wrote.
+ * what is the start of its message: "The lint command".
+ */
+export function commandOutcome(
+  command: readonly string[],
+  result: CommandResult,
+  { rule, what }: { rule: string; what: string },
+): CheckOutcome {
+  if (result.code === 0) return { status: "pass" };
+  const output = lastLines(result.output);
+  return {
+    status: "fail",
+    findings: [
+      {
+        file: null,
+        line: null,
+        rule,
+        message: `${what} ended with code ${String(result.code)}.`,
+        fix: `Run \`${command.join(" ")}\`, fix what it reports and try again.`,
+        patch: null,
+      },
+    ],
+    ...(output === "" ? {} : { output }),
+  };
 }
 
 /**
@@ -43,22 +72,10 @@ export function commandCheck(spec: {
         };
       }
       const result = await runCommand(command, { cwd: root, signal });
-      if (result.code === 0) return { status: "pass" };
-      const output = lastLines(result.output);
-      return {
-        status: "fail",
-        findings: [
-          {
-            file: null,
-            line: null,
-            rule: spec.rule,
-            message: `The ${spec.command} command ended with code ${String(result.code)}.`,
-            fix: `Run \`${command.join(" ")}\`, fix what it reports and run check again.`,
-            patch: null,
-          },
-        ],
-        ...(output === "" ? {} : { output }),
-      };
+      return commandOutcome(command, result, {
+        rule: spec.rule,
+        what: `The ${spec.command} command`,
+      });
     },
   };
   if (spec.timeoutMs !== undefined) check.timeoutMs = spec.timeoutMs;

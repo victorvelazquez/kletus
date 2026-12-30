@@ -120,7 +120,7 @@ test("check blocks a badly formatted change, also one that only touches document
       line: null,
       rule: "format-failed",
       message: "The format command ended with code 1.",
-      fix: `Run \`${COMMAND.join(" ")}\`, fix what it reports and run check again.`,
+      fix: `Run \`${COMMAND.join(" ")}\`, fix what it reports and try again.`,
       patch: null,
     },
   ]);

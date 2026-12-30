@@ -2,7 +2,7 @@
 // steps of check, and trusts less: the base is given, the configuration comes
 // only from it, and what is judged is a commit and not what is on disk.
 
-import { CHECKS } from "../checks/index.js";
+import { GATE_CHECKS } from "../checks/index.js";
 import type { Extensions } from "../extensions/index.js";
 import type { Report } from "../report/index.js";
 import { judge } from "./check.js";
@@ -23,5 +23,5 @@ export interface GateOptions {
  * report.
  */
 export function runGate({ branch, ...options }: GateOptions): Promise<Report> {
-  return judge({ ...options, gate: { branch } }, CHECKS);
+  return judge({ ...options, gate: { branch } }, GATE_CHECKS);
 }

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { type Check, commandCheck } from "../src/core/checks/index.js";
-import { judge } from "../src/core/commands/check.js";
+import { judge, runCheck } from "../src/core/commands/check.js";
 import { runGate } from "../src/core/commands/gate.js";
 import { exitCode, type Report } from "../src/core/report/index.js";
 import { OTHER_CHECKS } from "./helpers/config.ts";
@@ -429,3 +429,22 @@ test.each<[string, Check, string[], string | null]>([
     expect(exitCode(report)).toBe(2);
   },
 );
+
+test("a build that breaks blocks the gate, and check does not run it", async () => {
+  const text = JSON.stringify({
+    ...(JSON.parse(config(["C09", "C13", "C15"])) as object),
+    commands: {
+      test: [process.execPath, "-e", "0"],
+      build: [process.execPath, "-e", "process.exitCode = 1"],
+    },
+  });
+  const repo = createRepo(text);
+
+  const report = await gate(repo);
+  expect(report).toMatchObject({ result: "blocked", risk: { level: 2 } });
+  expect(statuses(report)).toEqual(["C09 pass", "C13 pass", "C15 fail"]);
+
+  const same = await runCheck({ cwd: repo.dir, base: null });
+  expect(same).toMatchObject({ result: "pass", risk: { level: 2 } });
+  expect(statuses(same)).toEqual(["C09 pass"]);
+});

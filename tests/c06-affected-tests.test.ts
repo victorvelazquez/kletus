@@ -148,7 +148,7 @@ function finding(command: string[], code: number): unknown {
     line: null,
     rule: "tests-failed",
     message: `The tests ended with code ${String(code)}.`,
-    fix: `Run \`${command.join(" ")}\`, fix what it reports and run check again.`,
+    fix: `Run \`${command.join(" ")}\`, fix what it reports and try again.`,
     patch: null,
   };
 }

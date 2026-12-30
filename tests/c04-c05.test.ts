@@ -105,7 +105,7 @@ function finding(command: string, rule: string, line: string[]): object {
     line: null,
     rule,
     message: `The ${command} command ended with code ${rule === "lint-failed" ? "1" : "2"}.`,
-    fix: `Run \`${line.join(" ")}\`, fix what it reports and run check again.`,
+    fix: `Run \`${line.join(" ")}\`, fix what it reports and try again.`,
     patch: null,
   };
 }
