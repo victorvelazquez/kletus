@@ -1,3 +1,5 @@
+export { joinReports } from "./join.js";
+export type { HalfText } from "./join.js";
 export { MAX_REPORT, parseReport } from "./parse.js";
 export type { FailedReport, JudgedReport, ParsedReport } from "./parse.js";
 export { renderJson, renderText } from "./render.js";
