@@ -1,7 +1,7 @@
 # The gate command
 
 `kletus gate` judges a pull request in CI. It runs the checks of
-[`check`](check.md), and two more, at the [risk level](risk.md) of the
+[`check`](check.md), and three more, at the [risk level](risk.md) of the
 change. It trusts less than `check` does: whoever wrote the change does not
 choose the rules.
 
@@ -39,8 +39,8 @@ gate does not start, and ends as `incomplete`, when:
 - the clone is shallow, because it can hide commits of the change. With
   `actions/checkout`, set `fetch-depth: 0`.
 
-The checks that run a command of the repository, C02, C04, C05, C06, C13
-and C15, run after the ones that only read. A command runs code of the
+The checks that run a command of the repository, C02, C04, C05, C06 and
+C13 to C15, run after the ones that only read. A command runs code of the
 change, and that code could rewrite a file before another check reads it.
 
 That is not enough on its own: the code of the change runs as the same user
@@ -48,7 +48,7 @@ as the gate. The workflow has to keep credentials away from that job.
 
 ## C13, the whole suite, and C15, the build
 
-Two checks run only in the gate, at levels 2 and 3. Each one blocks when its
+These two checks run only in the gate, at levels 2 and 3. Each one blocks when its
 command ends with a code other than 0, and has a time limit of five
 minutes.
 
@@ -65,6 +65,28 @@ that always takes longer, the gate always ends as `incomplete`.
 A repository where nothing is built has no `commands.build`, and the gate
 ends as `incomplete` until its `kletus.json` names C15 in
 `checks.notApplicable`. The same goes for C13 without `commands.test`.
+
+## C14, the integration tests
+
+C14 also runs only in the gate, at levels 2 and 3. It runs two commands, one
+after the other, and both share a time limit of five minutes:
+
+1. `commands.databaseReady` ends with 0 when the database answers. With any
+   other code the check blocks and does not run the tests.
+2. `commands.integration` runs the tests against that database, and blocks
+   with a code other than 0.
+
+| Rule                   | What it found                             |
+| ---------------------- | ----------------------------------------- |
+| `database-unavailable` | The database does not answer              |
+| `integration-failed`   | The integration tests ended with an error |
+
+Without a database the check fails; it is never skipped. It asks only once:
+start the database, and wait for it, before the gate. A repository declares
+both commands. With only one of them, or with none, C14 is not covered, and
+the gate ends as `incomplete` unless the `kletus.json` of the base names C14
+in `checks.notApplicable`. The gate does not see a test that skips itself
+while the database is there.
 
 ## What cannot run does not pass
 

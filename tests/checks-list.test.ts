@@ -31,12 +31,13 @@ test("the gate runs the same checks, and the ones that take longer", () => {
     "C09",
     "C10",
     "C13",
+    "C14",
     "C15",
     "C26",
     "C27",
   ]);
   expect(
-    GATE_CHECKS.filter((check) => !["C13", "C15"].includes(check.id)),
+    GATE_CHECKS.filter((check) => !["C13", "C14", "C15"].includes(check.id)),
   ).toEqual(CHECKS);
 });
 
@@ -48,6 +49,7 @@ test("the checks that run a command of the repository say so", () => {
     "C05",
     "C06",
     "C13",
+    "C14",
     "C15",
   ]);
 });
