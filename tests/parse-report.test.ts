@@ -297,6 +297,7 @@ const CONTRADICTIONS: [string, number, Entry][] = [
   ["passes with an output", 0, check("C02", "pass", { output: "" })],
   ["is an error without a message", 2, check("C05", "error")],
   ["is not covered without a message", 3, check("C06", "not-covered")],
+  ["passes with findings, the last of the list,", 5, check("C15", "pass")],
 ];
 
 test.each(CONTRADICTIONS)(
