@@ -4,7 +4,7 @@
 
 import { GATE_CHECKS } from "../checks/index.js";
 import type { Extensions } from "../extensions/index.js";
-import type { Report } from "../report/index.js";
+import type { Half, Report } from "../report/index.js";
 import { judge } from "./check.js";
 
 export interface GateOptions {
@@ -13,6 +13,11 @@ export interface GateOptions {
   base: string;
   /** The name of the branch of the pull request. */
   branch: string;
+  /**
+   * Runs only the checks that read, or only the ones that run code of the
+   * change. By default, all of them.
+   */
+  only?: Half | null;
   /** The adapters and the profiles that exist. By default, none. */
   extensions?: Extensions;
 }
@@ -22,6 +27,13 @@ export interface GateOptions {
  * throws and never rejects: whatever stops it comes back as an incomplete
  * report.
  */
-export function runGate({ branch, ...options }: GateOptions): Promise<Report> {
-  return judge({ ...options, gate: { branch } }, GATE_CHECKS);
+export function runGate({
+  branch,
+  only = null,
+  ...options
+}: GateOptions): Promise<Report> {
+  const checks = GATE_CHECKS.filter(
+    ({ runsCode }) => only === null || (runsCode === true) === (only === "run"),
+  );
+  return judge({ ...options, gate: { branch, only } }, checks);
 }

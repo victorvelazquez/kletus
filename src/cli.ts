@@ -14,7 +14,7 @@ import {
   renderText,
   riskExitCode,
 } from "./core/report/index.js";
-import type { Report } from "./core/report/index.js";
+import type { Half, Report } from "./core/report/index.js";
 import { PROFILES } from "./profiles/index.js";
 
 export interface CliResult {
@@ -25,7 +25,7 @@ export interface CliResult {
 
 const USAGE = `Usage: kletus check [--json] [--base <ref>]
        kletus risk [--json] [--base <ref>]
-       kletus gate [--json] --base <ref> --branch <name>
+       kletus gate [--json] --base <ref> --branch <name> [--only read|run]
        kletus --version
 `;
 
@@ -33,7 +33,13 @@ type Command =
   | { name: "version" }
   | { name: "check"; json: boolean; base: string | null }
   | { name: "risk"; json: boolean; base: string | null }
-  | { name: "gate"; json: boolean; base: string; branch: string };
+  | {
+      name: "gate";
+      json: boolean;
+      base: string;
+      branch: string;
+      only: Half | null;
+    };
 
 // Read at run time, relative to this file, so package.json stays outside the
 // compilation root and the build emits dist/cli.js.
@@ -63,6 +69,7 @@ function readCommand(args: readonly string[]): Command | null {
         json: { type: "boolean" },
         base: { type: "string" },
         branch: { type: "string" },
+        only: { type: "string" },
       },
       strict: true,
       allowPositionals: true,
@@ -78,21 +85,27 @@ function readCommand(args: readonly string[]): Command | null {
       positionals.length === 0 &&
       values.json === undefined &&
       values.base === undefined &&
-      values.branch === undefined;
+      values.branch === undefined &&
+      values.only === undefined;
     return alone ? { name: "version" } : null;
   }
   const [name] = positionals;
   if (positionals.length !== 1 || values.base === "") return null;
   const json = values.json === true;
-  const { base, branch } = values;
+  const { base, branch, only } = values;
   if (name === "gate") {
     // The gate guesses neither of them.
     if (base === undefined || branch === undefined || branch === "") {
       return null;
     }
-    return { name, json, base, branch };
+    if (only !== undefined && only !== "read" && only !== "run") return null;
+    return { name, json, base, branch, only: only ?? null };
   }
-  if ((name !== "check" && name !== "risk") || branch !== undefined) {
+  if (
+    (name !== "check" && name !== "risk") ||
+    branch !== undefined ||
+    only !== undefined
+  ) {
     return null;
   }
   return { name, json, base: base ?? null };
@@ -121,8 +134,9 @@ export async function run(
   const cwd = options.cwd ?? process.cwd();
   const extensions = { adapters: ADAPTERS, profiles: PROFILES };
   if (command.name === "gate") {
-    const { base, branch } = command;
-    return judged(await runGate({ cwd, base, branch, extensions }), command);
+    const { base, branch, only } = command;
+    const report = await runGate({ cwd, base, branch, only, extensions });
+    return judged(report, command);
   }
   const where = { cwd, base: command.base, extensions };
   if (command.name === "risk") {

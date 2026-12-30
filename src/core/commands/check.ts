@@ -26,7 +26,7 @@ import {
 import type { Base, Change } from "../git/index.js";
 import { matches } from "../glob.js";
 import { buildReport, failureReport } from "../report/index.js";
-import type { Report } from "../report/index.js";
+import type { Half, Report } from "../report/index.js";
 import { assessRisk } from "../risk/index.js";
 
 class ConfigError extends Error {
@@ -47,9 +47,10 @@ export interface JudgeOptions {
   extensions?: Extensions;
   /**
    * Set by the gate, which judges a commit and trusts only the base: the name
-   * of the branch of the change, which HEAD does not tell in CI.
+   * of the branch of the change, which HEAD does not tell in CI, and the half
+   * the checks are, for the report.
    */
-  gate?: { branch: string };
+  gate?: { branch: string; only?: Half | null };
 }
 
 /** The configuration in a text. where says which file it is, for the messages. */
@@ -115,6 +116,7 @@ export async function judge(
   };
   const { gate } = options;
   const command = gate === undefined ? "check" : "gate";
+  const only = gate?.only ?? null;
   let base: Base | undefined;
   try {
     const root = findRoot(options.cwd);
@@ -196,6 +198,7 @@ export async function judge(
     const runs = await runChecks(checks, context, risk.level);
     return buildReport({
       command,
+      only,
       base,
       head,
       config: source,
@@ -205,7 +208,7 @@ export async function judge(
     });
   } catch (error) {
     if (error instanceof ConfigError) {
-      return failureReport("config", error.messages, base, command);
+      return failureReport("config", error.messages, base, command, only);
     }
     const message = error instanceof Error ? error.message : String(error);
     return failureReport(
@@ -213,6 +216,7 @@ export async function judge(
       [message],
       base,
       command,
+      only,
     );
   }
 }

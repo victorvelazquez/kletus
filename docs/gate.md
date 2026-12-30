@@ -10,13 +10,14 @@ No workflow runs it yet: the tasks of milestone 2 of the
 
 ## Usage
 
-    kletus gate [--json] --base <ref> --branch <name>
+    kletus gate [--json] --base <ref> --branch <name> [--only read|run]
 
-| Option            | Effect                                                   |
-| ----------------- | -------------------------------------------------------- |
-| `--json`          | Prints the report as JSON instead of text                |
-| `--base <ref>`    | The commit or the branch the pull request goes into      |
-| `--branch <name>` | The name of the branch of the pull request, for C03, C27 |
+| Option            | Effect                                                                     |
+| ----------------- | -------------------------------------------------------------------------- |
+| `--json`          | Prints the report as JSON instead of text                                  |
+| `--base <ref>`    | The commit or the branch the pull request goes into                        |
+| `--branch <name>` | The name of the branch of the pull request, for C03, C27                   |
+| `--only <half>`   | `read` or `run`: only the checks that read, or only the ones that run code |
 
 `--base` and `--branch` are required: in CI, `HEAD` is not on a branch, and
 the gate does not guess. Write `--branch=<name>`, with the equals sign: a
@@ -44,7 +45,12 @@ C13 to C15, run after the ones that only read. A command runs code of the
 change, and that code could rewrite a file before another check reads it.
 
 That is not enough on its own: the code of the change runs as the same user
-as the gate. The workflow has to keep credentials away from that job.
+as the gate. The workflow has to keep credentials away from that job. For
+that, the gate can run in two halves, each in its own job: `--only read`
+runs the checks that read, and no command of the repository, and
+`--only run` runs the ones that run a command. The result and the exit code
+of a half speak only for that half: a change passes when both do. The report
+names the half in `only`, which is `null` for the whole gate.
 
 ## C13, the whole suite, and C15, the build
 

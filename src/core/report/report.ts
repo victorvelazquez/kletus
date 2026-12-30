@@ -10,12 +10,16 @@ import type { Risk } from "../risk/index.js";
 export type Result = "pass" | "blocked" | "incomplete";
 /** The commands that end in a report. */
 export type JudgeCommand = "check" | "gate";
+/** The half of the gate with the checks that read, or with the ones that run code. */
+export type Half = "read" | "run";
 export type FailureKind = "config" | "git" | "internal";
 
 export interface Report {
   schema: 1;
   /** The command that judged the change. */
   command: JudgeCommand;
+  /** The only half of the checks that ran; null when it was all of them. */
+  only: Half | null;
   result: Result;
   /** Why the command could not start; null when the checks ran. */
   error: { kind: FailureKind; messages: string[] } | null;
@@ -77,6 +81,8 @@ function copyRisk(risk: Risk): Risk {
 export function buildReport(input: {
   /** By default, check. */
   command?: JudgeCommand;
+  /** By default, all the checks. */
+  only?: Half | null;
   base: Base;
   /** The commit that was judged. By default, none. */
   head?: string | null;
@@ -88,6 +94,7 @@ export function buildReport(input: {
   return {
     schema: 1,
     command: input.command ?? "check",
+    only: input.only ?? null,
     result: resultOf(input.runs),
     error: null,
     base: copyBase(input.base),
@@ -113,10 +120,12 @@ export function failureReport(
   messages: readonly string[],
   base?: Base,
   command: JudgeCommand = "check",
+  only: Half | null = null,
 ): Report {
   return {
     schema: 1,
     command,
+    only,
     result: "incomplete",
     error: { kind, messages: [...messages] },
     base: base === undefined ? null : copyBase(base),

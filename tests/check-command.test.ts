@@ -106,6 +106,7 @@ test("blocks a committed change above the limit", async () => {
   expect(report).toEqual({
     schema: 1,
     command: "check",
+    only: null,
     result: "blocked",
     error: null,
     base: { ref: "main", commit: main, mergeBase: main },
