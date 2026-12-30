@@ -6,6 +6,7 @@ export const EXAMPLE_COMMIT = "3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1";
 export const EXAMPLE_REPORT: Report = {
   schema: 1,
   command: "check",
+  only: null,
   result: "blocked",
   error: null,
   base: {

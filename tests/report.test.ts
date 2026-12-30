@@ -45,6 +45,7 @@ const TWO_SIGNALS: Risk = {
 const EXAMPLE_JSON = `{
   "schema": 1,
   "command": "check",
+  "only": null,
   "result": "blocked",
   "error": null,
   "base": {
@@ -207,6 +208,7 @@ test("the report carries every check and the findings in their order", () => {
   expect(built).toEqual({
     schema: 1,
     command: "check",
+    only: null,
     result: "incomplete",
     error: null,
     base: BASE,
@@ -248,6 +250,7 @@ test("a command that could not start gives an incomplete report", () => {
   expect(failureReport("internal", ["first", "second"])).toEqual({
     schema: 1,
     command: "check",
+    only: null,
     result: "incomplete",
     error: { kind: "internal", messages: ["first", "second"] },
     base: null,
@@ -274,7 +277,7 @@ test("the report lists the checks declared not applicable, as the repository lis
   declared.push("C01");
 
   expect(built.notApplicable).toEqual(["C05", "C99"]);
-  expect(Object.keys(built).slice(7, 10)).toEqual([
+  expect(Object.keys(built).slice(8, 11)).toEqual([
     "risk",
     "notApplicable",
     "checks",

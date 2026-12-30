@@ -2,7 +2,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { type Check, commandCheck } from "../src/core/checks/index.js";
+import {
+  type Check,
+  commandCheck,
+  GATE_CHECKS,
+} from "../src/core/checks/index.js";
 import { judge, runCheck } from "../src/core/commands/check.js";
 import { runGate } from "../src/core/commands/gate.js";
 import { exitCode, type Report } from "../src/core/report/index.js";
@@ -448,3 +452,95 @@ test("a build that breaks blocks the gate, and check does not run it", async () 
   expect(same).toMatchObject({ result: "pass", risk: { level: 2 } });
   expect(statuses(same)).toEqual(["C09 pass"]);
 });
+
+/** A program that leaves a file with that name in the repository. */
+const leaves = (name: string): string[] => [
+  process.execPath,
+  "-e",
+  `require("fs").writeFileSync("ran-${name}", "")`,
+];
+
+test("each half has its own checks, and both have them all", async () => {
+  const all = GATE_CHECKS.map(({ id }) => id);
+  const runners = ["C02", "C04", "C05", "C06", "C13", "C14", "C15"];
+  const names = [
+    "build",
+    "databaseReady",
+    "format",
+    "integration",
+    "lint",
+    "test",
+    "typecheck",
+  ];
+  const repo = createRepo(
+    JSON.stringify({
+      ...(JSON.parse(config(all)) as object),
+      commands: Object.fromEntries(names.map((name) => [name, leaves(name)])),
+    }),
+  );
+  const half = (only: "read" | "run" | null): Promise<Report> =>
+    runGate({ cwd: repo.dir, base: "main", branch: BRANCH, only });
+  const ids = (report: Report): string[] => report.checks.map(({ id }) => id);
+
+  const read = await half("read");
+  expect(read).toMatchObject({ only: "read", risk: { level: 2 } });
+  expect(ids(read)).toEqual(all.filter((id) => !runners.includes(id)));
+  // No command of the repository ran.
+  expect(repo.git("status", "--porcelain")).toBe("");
+
+  const code = await half("run");
+  expect(code).toMatchObject({ only: "run", risk: read.risk });
+  expect(statuses(code)).toEqual(runners.map((id) => `${id} pass`));
+  expect(repo.git("status", "--porcelain").split("\n")).toEqual(
+    names.map((name) => `?? ran-${name}`),
+  );
+
+  for (const run of [() => half(null), () => gate(repo)]) {
+    repo.git("clean", "--quiet", "--force");
+    const whole = await run();
+    expect(whole.only).toBeNull();
+    expect(ids(whole)).toEqual(all);
+  }
+});
+
+test("the result of a half speaks only for that half", async () => {
+  const format = [process.execPath, "-e", "process.exit(1)"];
+  const text = (limit: number): string =>
+    JSON.stringify({
+      ...(JSON.parse(config(["C02", "C09"], limit)) as object),
+      commands: { format },
+    });
+  const half = (repo: FixtureRepo, only: "read" | "run"): Promise<Report> =>
+    runGate({ cwd: repo.dir, base: "main", branch: BRANCH, only });
+
+  const small = createRepo(text(10));
+  expect(await half(small, "read")).toMatchObject({ result: "pass" });
+  const code = await half(small, "run");
+  expect(code.result).toBe("blocked");
+  expect(code.findings.map(({ check }) => check)).toEqual(["C02"]);
+
+  const large = await half(createRepo(text(1)), "read");
+  expect(large.result).toBe("blocked");
+  expect(large.findings.map(({ check }) => check)).toEqual(["C09"]);
+});
+
+test.each([
+  ["main", "config"],
+  ["nope", "git"],
+])(
+  "a half that cannot start says which one it is: base %s",
+  async (base, kind) => {
+    const repo = createRepo(null);
+    const report = await runGate({
+      cwd: repo.dir,
+      base,
+      branch: BRANCH,
+      only: "run",
+    });
+    expect(report).toMatchObject({
+      only: "run",
+      result: "incomplete",
+      error: { kind },
+    });
+  },
+);

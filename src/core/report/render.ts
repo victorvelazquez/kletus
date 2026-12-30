@@ -36,8 +36,10 @@ export function contextLines(
  * and one per output.
  */
 export function renderText(report: Report): string {
+  // A half does not speak for the other one.
+  const half = report.only === null ? "" : ` (${report.only})`;
   const lines = [
-    `kletus ${report.command}: ${report.result}`,
+    `kletus ${report.command}${half}: ${report.result}`,
     ...contextLines(report),
     ...(report.head === null ? [] : [`Commit: ${report.head.slice(0, 7)}`]),
   ];

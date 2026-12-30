@@ -29,7 +29,7 @@ const manifest = JSON.parse(
 
 const USAGE = `Usage: kletus check [--json] [--base <ref>]
        kletus risk [--json] [--base <ref>]
-       kletus gate [--json] --base <ref> --branch <name>
+       kletus gate [--json] --base <ref> --branch <name> [--only read|run]
        kletus --version
 `;
 
@@ -293,6 +293,19 @@ test("gate --json prints its report, and without it the readable one, with the c
   ]);
 });
 
+test.each(["read", "run"] as const)(
+  "--only %s reaches the gate",
+  async (only) => {
+    const repo = createRepo(5);
+    const args = [...GATE, "work", "--only", only];
+    const { exitCode, stdout } = await run(args, { cwd: repo.dir });
+    expect(exitCode).toBe(0);
+    expect(stdout).toContain(`kletus gate (${only}): pass\n`);
+    const json = await run([...args, "--json"], { cwd: repo.dir });
+    expect(JSON.parse(json.stdout)).toMatchObject({ only });
+  },
+);
+
 test("--base reaches the gate", async () => {
   const repo = createRepo(5);
   const commit = repo.git("rev-parse", "main");
@@ -346,6 +359,11 @@ test.each([
   [["gate", "--base", "", "--branch", "work"]],
   [["gate", "--base", "main", "--branch", "-a"]],
   [["gate", "extra", "--base", "main", "--branch", "work"]],
+  [[...GATE, "work", "--only", "both"]],
+  [[...GATE, "work", "--only="]],
+  [["check", "--only", "read"]],
+  [["risk", "--only", "run"]],
+  [["--version", "--only", "read"]],
   [["check", "--branch", "work"]],
   [["risk", "--branch", "work"]],
   [["--version", "--branch", "work"]],

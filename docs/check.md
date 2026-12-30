@@ -415,6 +415,7 @@ With `--json`, the report goes to standard output in this form:
 {
   "schema": 1,
   "command": "check",
+  "only": null,
   "result": "blocked",
   "error": null,
   "base": {
@@ -464,7 +465,8 @@ Each check ends in one of four states: `pass`, `fail`, `error` or
 `not-covered`, which means the check applied and could not look. A finding
 always has the same eight fields; the ones that do not apply are `null`.
 
-`head` is `null`: `check` judges what is on disk, and not a commit.
+`head` is `null`: `check` judges what is on disk, and not a commit. `only`
+is `null` too: `check` runs all its checks.
 
 A check that runs a command and fails carries in `output` the last 100
 lines the command wrote. In any other case `output` is `null`.
