@@ -7,6 +7,7 @@ import {
   renderJson,
   type Report,
 } from "../src/core/report/index.js";
+import { SIGNALS, type SignalName } from "../src/core/risk/index.js";
 import { EXAMPLE_COMMIT, EXAMPLE_REPORT } from "./helpers/report-example.ts";
 
 const BASE = {
@@ -117,6 +118,27 @@ test.each<[string, Report]>([
   const parsed = parseReport(renderJson(report), report.only ?? "run");
   // As text, so that the order of the keys counts too.
   expect(parsed.ok && renderJson(parsed.report)).toBe(renderJson(report));
+});
+
+test.each([
+  ...([0, 1, 2, 3] as const).map((level) => ["code", level] as const),
+  ...Object.keys(SIGNALS).map((name) => [name as SignalName, 2] as const),
+])("the signal %s at level %i is the same after it is read", (name, level) => {
+  const risk = { level, signals: [{ name, level, files: [] }] };
+  const report = { ...RUN, risk };
+  expect(parseReport(renderJson(report), "run")).toEqual({ ok: true, report });
+});
+
+test.each(["pass", "blocked"])(
+  "a report that could not start is incomplete, also when it says %s",
+  (result) => {
+    const parsed = parseReport(damage(FAILED, ["result"], result), "run");
+    expect(parsed).toEqual({ ok: true, report: FAILED });
+  },
+);
+
+test("an error that is not about the text is not hidden", () => {
+  expect(() => parseReport(null as never, "run")).toThrow(TypeError);
 });
 
 const INVALID: [string, Path, unknown?][] = [
