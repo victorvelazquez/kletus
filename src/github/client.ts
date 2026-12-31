@@ -8,6 +8,8 @@ const PAGE = 100;
 const TIMEOUT_MS = 30_000;
 /** The longest description of a status that GitHub takes, in characters. */
 const MAX_DESCRIPTION = 140;
+/** "owner/name". A name of dots would climb in an address. */
+export const REPOSITORY_NAME = /^(?!\.+\/)[\w.-]+\/(?!\.+$)[\w.-]+$/;
 
 export interface GitHubOptions {
   /** The address of the API: GITHUB_API_URL. */
@@ -109,11 +111,8 @@ function toPull(value: unknown): Pull {
 
 export function createGitHub(options: GitHubOptions): GitHub {
   const { api, token, repository, timeoutMs = TIMEOUT_MS } = options;
-  // Before any address is made with it. A name of dots climbs.
-  if (
-    !/^[\w.-]+\/[\w.-]+$/.test(repository) ||
-    /(?:^|\/)\.+(?:\/|$)/.test(repository)
-  ) {
+  // Before any address is made with it.
+  if (!REPOSITORY_NAME.test(repository)) {
     throw new GitHubError("the name of the repository is not valid");
   }
 
