@@ -123,10 +123,49 @@ The report and the exit codes are the ones of
 [`check`](check.md#the-report), with `gate` in `command`. Any code other
 than 0 means that the change does not pass.
 
+## kletus publish
+
+    kletus publish --read <file> --run <file>
+
+This command ends the gate on GitHub. Its files are the JSON reports of
+`gate --only read` and `gate --only run`. It joins them, sets the status
+`kletus/<base branch>` on the last commit of the pull request, and leaves one
+comment, which the next run writes over. The code of the change could have
+written the report of `run`, so only the results of the checks of that half
+are taken from it. A report that is missing or is not well formed ends as
+`incomplete`.
+
+A change passes only if its pull request is still the one that was judged,
+with the same last commit, base, branch and title, and no other open pull
+request has the same commit and base. With a newer commit, the comment is left
+to the run of that commit.
+
+| Variable              | What it has                                             |
+| --------------------- | ------------------------------------------------------- |
+| `GITHUB_TOKEN`        | A token that can write statuses and pull requests       |
+| `GITHUB_API_URL`      | The address of the API, with no slash at the end        |
+| `GITHUB_REPOSITORY`   | The repository, as `owner/name`                         |
+| `GITHUB_RUN_ATTEMPT`  | The attempt of this run                                 |
+| `KLETUS_PR`           | The number of the pull request                          |
+| `KLETUS_HEAD`         | Its last commit, not the merge commit                   |
+| `KLETUS_BASE_REF`     | The branch it goes into                                 |
+| `KLETUS_BRANCH`       | Its own branch                                          |
+| `KLETUS_TITLE`        | Its title                                               |
+| `KLETUS_RUN_URL`      | The address of this run, for the link to the log        |
+| `KLETUS_READ_ATTEMPT` | The attempt `read` ran in; empty when it did not finish |
+| `KLETUS_RUN_ATTEMPT`  | The attempt `run` ran in; empty when it did not finish  |
+
+The exit code is the one of the report it publishes. It is 2 when GitHub does
+not answer or does not take the status or the comment, and 3, with nothing
+sent, when a variable is missing or not valid. The two halves have to be of
+this attempt: to run the gate again, use "Re-run all jobs".
+
+It also prints the report for the log, between two lines that stop GitHub from
+reading the text of the change as commands.
+
 ## The comment
 
-This is the report as a comment for the pull request. No command publishes it
-yet. The one of a change that is over the size limit:
+This is the report as `kletus publish` leaves it on the pull request. The one of a change that is over the size limit:
 
 ```markdown
 <!-- kletus:gate -->

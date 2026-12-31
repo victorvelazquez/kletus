@@ -31,6 +31,7 @@ const USAGE = `Usage: kletus check [--json] [--base <ref>]
        kletus risk [--json] [--base <ref>]
        kletus gate [--json] --base <ref> --branch <name> [--only read|run]
                    [--title <text>]
+       kletus publish --read <file> --run <file>
        kletus --version
 `;
 
@@ -401,6 +402,20 @@ test.each([
   [["check", "--only", "read"]],
   [["risk", "--only", "run"]],
   [["--version", "--only", "read"]],
+  [["publish"]],
+  [["publish", "--read", "a"]],
+  [["publish", "--run", "b"]],
+  [["publish", "--read=", "--run", "b"]],
+  [["publish", "--read", "a", "--run="]],
+  [["publish", "extra", "--read", "a", "--run", "b"]],
+  [["publish", "--read", "a", "--run", "b", "--json"]],
+  [["publish", "--read", "a", "--run", "b", "--title="]],
+  [["publish", "--read", "a", "--run", "b", "--version"]],
+  [["--read", "a", "--run", "b"]],
+  [["check", "--read", "a", "--run", "b"]],
+  [["risk", "--read="]],
+  [[...GATE, "work", "--run", "b"]],
+  [["--version", "--run="]],
   [["check", "--branch", "work"]],
   [["risk", "--branch", "work"]],
   [["--version", "--branch", "work"]],

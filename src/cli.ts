@@ -15,6 +15,7 @@ import {
   riskExitCode,
 } from "./core/report/index.js";
 import type { Half, Report } from "./core/report/index.js";
+import { publish } from "./github/index.js";
 import { PROFILES } from "./profiles/index.js";
 
 export interface CliResult {
@@ -27,6 +28,7 @@ const USAGE = `Usage: kletus check [--json] [--base <ref>]
        kletus risk [--json] [--base <ref>]
        kletus gate [--json] --base <ref> --branch <name> [--only read|run]
                    [--title <text>]
+       kletus publish --read <file> --run <file>
        kletus --version
 `;
 
@@ -34,6 +36,7 @@ type Command =
   | { name: "version" }
   | { name: "check"; json: boolean; base: string | null }
   | { name: "risk"; json: boolean; base: string | null }
+  | { name: "publish"; read: string; run: string }
   | {
       name: "gate";
       json: boolean;
@@ -73,6 +76,8 @@ function readCommand(args: readonly string[]): Command | null {
         branch: { type: "string" },
         only: { type: "string" },
         title: { type: "string" },
+        read: { type: "string" },
+        run: { type: "string" },
       },
       strict: true,
       allowPositionals: true,
@@ -82,6 +87,17 @@ function readCommand(args: readonly string[]): Command | null {
     return null;
   }
   const { values, positionals } = parsed;
+  const { read, run: runFile, ...others } = values;
+  if (read !== undefined || runFile !== undefined) {
+    // The two files, and nothing else.
+    const alone =
+      positionals.length === 1 &&
+      positionals[0] === "publish" &&
+      Object.keys(others).length === 0;
+    return alone && read && runFile
+      ? { name: "publish", read, run: runFile }
+      : null;
+  }
 
   if (values.version === true) {
     const alone =
@@ -134,6 +150,10 @@ export async function run(
   }
   if (command.name === "version") {
     return { exitCode: EXIT.pass, stdout: `${readVersion()}\n`, stderr: "" };
+  }
+  if (command.name === "publish") {
+    const { read, run: runFile } = command;
+    return publish({ read, run: runFile, env: process.env });
   }
   // The report always goes to standard output, also when it is incomplete.
   const cwd = options.cwd ?? process.cwd();
