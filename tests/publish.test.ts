@@ -171,6 +171,13 @@ test.each<[string, string | null, object, string]>([
       stderr: "",
     });
     expect(server.statuses).toEqual([INCOMPLETE]);
+    // It does not ask for the other pull requests.
+    expect(server.requests).toEqual([
+      "GET /pulls/7",
+      `POST /statuses/${HEAD}`,
+      "GET /issues/7/comments?per_page=100&page=1",
+      "POST /issues/7/comments",
+    ]);
     expect(bodyOf(server)).toContain("## Kletus gate: incomplete\n");
     expect(bodyOf(server)).toContain(reason);
   },
@@ -181,6 +188,11 @@ test.each<[string, FakePull[], string]>([
     "with another title",
     [pull({ title: "other" })],
     "The pull request changed while it was judged: title",
+  ],
+  [
+    "with another base",
+    [pull({ base: { ref: "next" } })],
+    "The pull request changed while it was judged: base branch",
   ],
   [
     "with a twin",
@@ -256,12 +268,39 @@ test.each([
   },
 );
 
+test("one that does not pass and cannot be read again leaves its comment", async () => {
+  const server = await startFakeGitHub([], [pull()]);
+  server.failures.set("GET /pulls/7", 500);
+  expect(await run(server, half("run", "bad"))).toMatchObject({ exitCode: 2 });
+  expect(server.statuses).toEqual([FAILURE]);
+  expect(bodyOf(server)).toContain("## Kletus gate: blocked\n");
+});
+
+test("the reason of the status is told also when GitHub does not take it", async () => {
+  const server = await startFakeGitHub([], [pull({ title: "other" })]);
+  server.failures.set("POST /statuses", 403);
+  const { exitCode, stdout } = await run(server);
+  expect(exitCode).toBe(2);
+  for (const text of [stdout, bodyOf(server)]) {
+    expect(text).toContain("changed while it was judged: title");
+    expect(text).not.toContain("GitHub did not take the status");
+  }
+});
+
 test("every request that fails is in the errors", async () => {
   const server = await startFakeGitHub([], [pull()]);
   server.failures.set("", 500);
   const { exitCode, stderr } = await run(server);
   expect(exitCode).toBe(2);
-  expect(stderr.match(/^Error: .+$/gm)).toHaveLength(4);
+  const paths = [
+    "GET /repos/octo/repo/pulls?state=open&base=main&per_page=100&page=1",
+    "GET /repos/octo/repo/pulls/7",
+    `POST /repos/octo/repo/statuses/${HEAD}`,
+    "GET /repos/octo/repo/issues/7/comments?per_page=100&page=1",
+  ];
+  expect(stderr).toBe(
+    paths.map((path) => `Error: GitHub answered 500 to ${path}\n`).join(""),
+  );
 });
 
 test("without a variable, it ends with 3 and sends nothing", async () => {
