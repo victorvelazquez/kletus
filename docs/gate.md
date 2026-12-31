@@ -110,3 +110,39 @@ runs it needs its own `timeout-minutes`.
 The report and the exit codes are the ones of
 [`check`](check.md#the-report), with `gate` in `command`. Any code other
 than 0 means that the change does not pass.
+
+## The comment
+
+This is the report as a comment for the pull request. No command publishes it
+yet. The one of a change that is over the size limit:
+
+```markdown
+<!-- kletus:gate -->
+
+## Kletus gate: blocked
+
+- Risk: level 2 (change-too-large)
+- Commit: `3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1`
+- Base: `upstream/main` at `3f2a9c1d5b7e4a6088c1d2e3f4a5b6c7d8e9f0a1`
+- [Log of this run](https://github.com/o/r/actions/runs/1)
+
+### Checks
+
+- C09 change-size: **fail**
+
+### Findings
+
+- `C09` `change-too-large`
+  - `The change has 742 counted lines; the limit is 600.`
+  - Fix: `Split the change into smaller pull requests.`
+```
+
+Whoever writes the change also writes part of the report: a path, the output
+of a test. In the comment, all of that is inside code, so it cannot pass for
+a part of the comment. A character that is not visible ASCII shows as `?`.
+
+The comment has a limit of 65,000 characters. A text of more than 500 is cut,
+and a list of reasons or of paths has 20 lines at most. When the comment still
+does not fit, the last outputs go first, and then the last findings of each
+check. The comment says how many it leaves out, and always has the result and
+the list of checks.
