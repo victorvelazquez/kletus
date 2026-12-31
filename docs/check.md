@@ -395,7 +395,8 @@ The type is one of `feat`, `fix`, `docs`, `test`, `build`, `ci`, `chore`
 and `refactor`; the scope has no spaces and no parentheses; and one space
 follows the colon. The rule is `commit-message-format`, with one finding
 for each commit. A merge commit is not read, and what is not committed
-yet has no message to judge. C26 runs at every level.
+yet has no message to judge. In the [gate](gate.md), C26 also looks at the
+title of the pull request. C26 runs at every level.
 
 ## C27, the branch name
 

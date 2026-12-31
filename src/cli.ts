@@ -26,6 +26,7 @@ export interface CliResult {
 const USAGE = `Usage: kletus check [--json] [--base <ref>]
        kletus risk [--json] [--base <ref>]
        kletus gate [--json] --base <ref> --branch <name> [--only read|run]
+                   [--title <text>]
        kletus --version
 `;
 
@@ -39,6 +40,7 @@ type Command =
       base: string;
       branch: string;
       only: Half | null;
+      title: string | undefined;
     };
 
 // Read at run time, relative to this file, so package.json stays outside the
@@ -70,6 +72,7 @@ function readCommand(args: readonly string[]): Command | null {
         base: { type: "string" },
         branch: { type: "string" },
         only: { type: "string" },
+        title: { type: "string" },
       },
       strict: true,
       allowPositionals: true,
@@ -86,25 +89,27 @@ function readCommand(args: readonly string[]): Command | null {
       values.json === undefined &&
       values.base === undefined &&
       values.branch === undefined &&
-      values.only === undefined;
+      values.only === undefined &&
+      values.title === undefined;
     return alone ? { name: "version" } : null;
   }
   const [name] = positionals;
   if (positionals.length !== 1 || values.base === "") return null;
   const json = values.json === true;
-  const { base, branch, only } = values;
+  const { base, branch, only, title } = values;
   if (name === "gate") {
     // The gate guesses neither of them.
     if (base === undefined || branch === undefined || branch === "") {
       return null;
     }
     if (only !== undefined && only !== "read" && only !== "run") return null;
-    return { name, json, base, branch, only: only ?? null };
+    return { name, json, base, branch, only: only ?? null, title };
   }
   if (
     (name !== "check" && name !== "risk") ||
     branch !== undefined ||
-    only !== undefined
+    only !== undefined ||
+    title !== undefined
   ) {
     return null;
   }
@@ -134,8 +139,15 @@ export async function run(
   const cwd = options.cwd ?? process.cwd();
   const extensions = { adapters: ADAPTERS, profiles: PROFILES };
   if (command.name === "gate") {
-    const { base, branch, only } = command;
-    const report = await runGate({ cwd, base, branch, only, extensions });
+    const { base, branch, only, title } = command;
+    const report = await runGate({
+      cwd,
+      base,
+      branch,
+      only,
+      extensions,
+      ...(title === undefined ? {} : { title }),
+    });
     return judged(report, command);
   }
   const where = { cwd, base: command.base, extensions };

@@ -18,6 +18,8 @@ export interface GateOptions {
    * change. By default, all of them.
    */
   only?: Half | null;
+  /** The title of the pull request. Without it, nobody looks at it. */
+  title?: string;
   /** The adapters and the profiles that exist. By default, none. */
   extensions?: Extensions;
 }
@@ -30,10 +32,17 @@ export interface GateOptions {
 export function runGate({
   branch,
   only = null,
+  title,
   ...options
 }: GateOptions): Promise<Report> {
   const checks = GATE_CHECKS.filter(
     ({ runsCode }) => only === null || (runsCode === true) === (only === "run"),
   );
-  return judge({ ...options, gate: { branch, only } }, checks);
+  return judge(
+    {
+      ...options,
+      gate: { branch, only, ...(title === undefined ? {} : { title }) },
+    },
+    checks,
+  );
 }

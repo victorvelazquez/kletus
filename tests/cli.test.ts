@@ -30,6 +30,7 @@ const manifest = JSON.parse(
 const USAGE = `Usage: kletus check [--json] [--base <ref>]
        kletus risk [--json] [--base <ref>]
        kletus gate [--json] --base <ref> --branch <name> [--only read|run]
+                   [--title <text>]
        kletus --version
 `;
 
@@ -336,6 +337,34 @@ test("--branch reaches the gate, and a name that starts with a hyphen goes after
   expect(bad.stdout).toContain("The branch `-a` is not named");
 });
 
+test("--title reaches the gate, also when it is empty", async () => {
+  const repo = createRepo(5);
+  repo.git("switch", "--quiet", "main");
+  repo.writeFile(
+    "kletus.json",
+    JSON.stringify({
+      ...MINIMAL,
+      checks: { notApplicable: OTHER_CHECKS.filter((id) => id !== "C26") },
+    }),
+  );
+  repo.commit("Judge the messages");
+  repo.git("switch", "--quiet", "--create", "clean");
+  repo.writeFile("small.txt", "line\n");
+  repo.commit("fix(repo): add a line");
+  const gate = (...title: string[]) =>
+    run([...GATE, "clean", ...title], { cwd: repo.dir });
+  expect((await gate()).exitCode).toBe(0);
+  expect((await gate("--title=fix(repo): add a line")).exitCode).toBe(0);
+  for (const title of ["", "-a", "no format"]) {
+    const bad = await gate(`--title=${title}`);
+    expect(bad.exitCode).toBe(1);
+    expect(bad.stdout).toContain("C26 title-format");
+  }
+  // C26 is one of the checks that read.
+  expect((await gate("--title=Add", "--only", "read")).exitCode).toBe(1);
+  expect((await gate("--title=Add", "--only", "run")).exitCode).toBe(0);
+});
+
 test("the gate judges with the adapters and the profiles that exist", async () => {
   const repo = createRepo(5);
   repo.git("switch", "--quiet", "main");
@@ -361,6 +390,14 @@ test.each([
   [["gate", "extra", "--base", "main", "--branch", "work"]],
   [[...GATE, "work", "--only", "both"]],
   [[...GATE, "work", "--only="]],
+  [["check", "--title", "fix(a): b"]],
+  [["check", "--title="]],
+  [["risk", "--title="]],
+  [["--version", "--title="]],
+  [[...GATE, "work", "--title", "-a"]],
+  [["risk", "--title", "fix(a): b"]],
+  [["--version", "--title", "fix(a): b"]],
+  [[...GATE, "work", "--title"]],
   [["check", "--only", "read"]],
   [["risk", "--only", "run"]],
   [["--version", "--only", "read"]],

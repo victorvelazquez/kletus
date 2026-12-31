@@ -47,10 +47,10 @@ export interface JudgeOptions {
   extensions?: Extensions;
   /**
    * Set by the gate, which judges a commit and trusts only the base: the name
-   * of the branch of the change, which HEAD does not tell in CI, and the half
-   * the checks are, for the report.
+   * of the branch of the change, which HEAD does not tell in CI, the half the
+   * checks are, for the report, and the title of the pull request.
    */
-  gate?: { branch: string; only?: Half | null };
+  gate?: { branch: string; only?: Half | null; title?: string };
 }
 
 /** The configuration in a text. where says which file it is, for the messages. */
@@ -190,6 +190,7 @@ export async function judge(
     );
     const context: CheckContext = { root, base, config, change };
     if (gate !== undefined) context.branch = gate.branch;
+    if (gate?.title !== undefined) context.title = gate.title;
     // From the adapter of that configuration too: a change cannot choose who
     // looks at its dependencies.
     if (adapter?.dependencies !== undefined) {

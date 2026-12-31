@@ -248,3 +248,78 @@ test("check blocks a documentation change with a bad subject", async () => {
   expect(passed.risk?.level).toBe(0);
   expect(passed.checks.map((check) => check.id)).toEqual(["C26"]);
 });
+
+function runTitled(repo: FixtureRepo, title: string): unknown {
+  return commitMessage.run(
+    { ...context(repo), title },
+    new AbortController().signal,
+  );
+}
+
+const BAD_TITLE = {
+  file: null,
+  line: null,
+  rule: "title-format",
+  message:
+    "The title of the pull request does not have the form `type(scope): result`.",
+  fix: "Edit it, in one line and without invisible characters, with one of the types feat, fix, docs, test, build, ci, chore and refactor.",
+  patch: null,
+};
+
+test.each([
+  "feat(add): add two numbers (#12)",
+  "docs(es): añadir «números» \u{1f600}",
+  "feat(add): add\u00a0two",
+])("the title %j passes", (title) => {
+  const repo = createRepo();
+  commit(repo, "fix(add): add");
+  expect(runTitled(repo, title)).toStrictEqual(PASS);
+});
+
+test.each([
+  "",
+  " ",
+  "Add two numbers",
+  " feat(add): add",
+  "feat(add):  add",
+  'Revert "feat(add): add"',
+  "feat(add): add\nmore",
+  "feat(add): add\rmore",
+  "feat(add): add\n",
+  "\nfeat(add): add",
+  "Add\nfeat(add): add",
+  "feat(add): add\tmore",
+  "feat(add): add\u001b[2J",
+  "feat(add): add\u009b2J",
+  "feat(add): add\u202emore",
+  "feat(add): add\u200b",
+  "feat(add): \u200badd",
+  "feat(a\u200bdd): add",
+  "feat(add): add\u2028more",
+  "feat(add): add\u2029more",
+])("the title %j does not pass, and the finding does not copy it", (title) => {
+  const repo = createRepo();
+  commit(repo, "fix(add): add");
+  expect(runTitled(repo, title)).toStrictEqual({
+    status: "fail",
+    findings: [BAD_TITLE],
+  });
+});
+
+test("a bad commit and a bad title are two findings", () => {
+  const repo = createRepo();
+  const id = commit(repo, "Add");
+  const alone = fail(id) as { findings: unknown[] };
+  expect(runTitled(repo, "Add")).toStrictEqual({
+    status: "fail",
+    findings: [...alone.findings, BAD_TITLE],
+  });
+  expect(runTitled(repo, "feat(add): add")).toStrictEqual(alone);
+});
+
+test("a title is looked at without any commit", () => {
+  expect(runTitled(createRepo(), "Add")).toStrictEqual({
+    status: "fail",
+    findings: [BAD_TITLE],
+  });
+});
