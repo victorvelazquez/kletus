@@ -63,7 +63,7 @@ function risk(path: string): unknown {
 
 test("the configuration of this repository is valid and is the expected one", () => {
   expect(declared()).toEqual({
-    branches: { production: "main", staging: null },
+    branches: { production: "main", staging: null, exempt: ["dependabot/**"] },
     commands: {
       format: null,
       lint: null,

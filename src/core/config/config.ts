@@ -30,7 +30,12 @@ export type MarkerKind =
   "testCase" | "testSkip" | "assertion" | "suppression" | "typeCast";
 
 export interface Config {
-  branches: { production: string; staging: string | null };
+  branches: {
+    production: string;
+    staging: string | null;
+    /** The patterns of the branches whose name C27 does not look at. */
+    exempt: string[];
+  };
   commands: Record<CommandName, string[] | null>;
   paths: Record<PathGroup, string[]>;
   limits: { changedLines: number; dependencyAge: number };
@@ -200,7 +205,11 @@ const MARKERS: KeySpec = {
 // The schema: sections, and the keys of each one. A new key is a new entry
 // here and a new field in Config.
 const SCHEMA: Record<string, Record<string, KeySpec>> = {
-  branches: { production: branch(true), staging: branch(false) },
+  branches: {
+    production: branch(true),
+    staging: branch(false),
+    exempt: PATTERNS,
+  },
   commands: {
     format: COMMAND,
     lint: COMMAND,

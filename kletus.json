@@ -1,5 +1,5 @@
 {
-  "branches": { "production": "main" },
+  "branches": { "production": "main", "exempt": ["dependabot/**"] },
   "adapter": "typescript",
   "checks": { "notApplicable": ["C03", "C14"] },
   "risk": {

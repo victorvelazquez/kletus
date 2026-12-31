@@ -85,7 +85,7 @@ to E3) and metrics (M1 to M7) are defined in the
 | T2.6 | Reusable workflow with separate jobs: the one that runs pull request code has no credentials | partial |
 | T2.7 | `init`: installs the configuration, the workflow, the instructions and the pull request template, with a three-way merge on update | pending |
 | T2.8 | `doctor`: checks branch protection, the required check (enforced for administrators too), code owners and the version pinned by commit | pending |
-| T2.9 | The gate replaces the provisional CI in its own repository | pending |
+| T2.9 | The gate replaces the provisional CI in its own repository | partial |
 | T2.10 | Pilot on a real repository: install, declare risk paths and open a pull request with a deliberate defect | pending |
 | T2.11 | Mode detection: `doctor` and the pull request comment say whether the repository is in enforce mode or safeguard mode, and what is missing | pending |
 | T2.12 | Base branch audit: every commit has its entry in the log | pending |

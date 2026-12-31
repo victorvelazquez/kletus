@@ -5,6 +5,7 @@ import {
   runChecks,
 } from "../src/core/checks/index.js";
 import { runCheck } from "../src/core/commands/check.js";
+import { runGate } from "../src/core/commands/gate.js";
 import { parseConfig } from "../src/core/config/index.js";
 import { OTHER_CHECKS } from "./helpers/config.ts";
 import {
@@ -31,8 +32,9 @@ function createRepo(branch: string): FixtureRepo {
   return repo;
 }
 
-function context(repo: FixtureRepo): CheckContext {
-  const result = parseConfig('{ "branches": { "production": "main" } }');
+function context(repo: FixtureRepo, exempt: string[] = []): CheckContext {
+  const branches = { production: "main", exempt };
+  const result = parseConfig(JSON.stringify({ branches }));
   if (!result.ok) throw new Error("the configuration is not valid");
   const commit = repo.git("rev-parse", "main");
   return {
@@ -43,8 +45,8 @@ function context(repo: FixtureRepo): CheckContext {
   };
 }
 
-function run(repo: FixtureRepo): unknown {
-  return branchName.run(context(repo), new AbortController().signal);
+function run(repo: FixtureRepo, exempt?: string[]): unknown {
+  return branchName.run(context(repo, exempt), new AbortController().signal);
 }
 
 /** The result for a branch without the format, with its name as shown. */
@@ -128,6 +130,33 @@ test.each([
   expect(run(createRepo(branch))).toStrictEqual(fail(shown));
 });
 
+test.each([
+  ["dependabot/npm/x", ["dependabot/**"], true],
+  ["dependabot/npm/x", ["bot/**", "dependabot/**"], true],
+  ["dependabot/npm/x", ["dependabot/**", "bot/**"], true],
+  ["dependabot/npm/x", ["dependabot/*/x"], true],
+  ["dependabot/npm/x", [], false],
+  ["dependabot/npm/x", ["dependabot/*"], false],
+  ["dependabot/npm/x", ["npm/**"], false],
+  ["a/dependabot/x", ["dependabot/**"], false],
+  ["dependabots/x", ["dependabot/**"], false],
+  ["Dependabot/x", ["dependabot/**"], false],
+  ["fix-typo", ["dependabot/**"], true],
+])("the branch %s with %j exempt passes: %s", (branch, exempt, passes) => {
+  expect(run(createRepo(branch), exempt)).toStrictEqual(
+    passes ? { status: "pass" } : fail(branch),
+  );
+});
+
+test("the name the gate gives is the one that is exempt", () => {
+  const given = context(createRepo("work"), ["dependabot/**"]);
+  const signal = new AbortController().signal;
+  const judge = (branch: string): unknown =>
+    branchName.run({ ...given, branch }, signal);
+  expect(judge("dependabot/npm/x")).toStrictEqual({ status: "pass" });
+  expect(judge("other/npm/x")).toStrictEqual(fail("other/npm/x"));
+});
+
 test("without a branch it is not covered", () => {
   const repo = createRepo("fix-typo");
   repo.git("switch", "--quiet", "--detach");
@@ -156,12 +185,12 @@ test("a branch that cannot be read is an error", async () => {
 });
 
 /** A repository on main whose configuration leaves C27 and C09. */
-function createConfiguredRepo(): FixtureRepo {
+function createConfiguredRepo(exempt: string[] = []): FixtureRepo {
   const repo = createRepo("main");
   repo.writeFile(
     "kletus.json",
     JSON.stringify({
-      branches: { production: "main" },
+      branches: { production: "main", exempt },
       checks: { notApplicable: OTHER_CHECKS.filter((id) => id !== "C27") },
     }),
   );
@@ -197,4 +226,26 @@ test("check blocks a change made on the base branch", async () => {
   expect(report.findings).toMatchObject([
     { check: "C27", rule: "branch-name-format" },
   ]);
+});
+
+test("a change cannot exempt its own branch: the base decides", async () => {
+  const judge = async (exempt: string[]): Promise<unknown> => {
+    const repo = createConfiguredRepo(exempt);
+    repo.git("switch", "--quiet", "--create", "bot/x");
+    const text = repo.git("show", "main:kletus.json");
+    const config = JSON.parse(text) as { branches: object };
+    const branches = { ...config.branches, exempt: ["bot/**"] };
+    repo.writeFile("kletus.json", JSON.stringify({ ...config, branches }));
+    repo.writeFile("README.md", "# Another title\n");
+    const head = repo.commit("Exempt this branch");
+    const report = await runGate({
+      cwd: repo.dir,
+      base: "main",
+      branch: "bot/x",
+    });
+    expect(report.head).toBe(head);
+    return report.result;
+  };
+  expect(await judge([])).toBe("blocked");
+  expect(await judge(["bot/**"])).toBe("pass");
 });

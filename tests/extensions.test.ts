@@ -293,7 +293,7 @@ test("the generic adapter adds nothing", () => {
 
 test("the rest of the configuration does not change", () => {
   const declared = config({
-    branches: { production: "main", staging: "develop" },
+    branches: { production: "main", staging: "develop", exempt: ["bot/**"] },
     limits: { changedLines: 100 },
     adapter: "fake",
     profiles: { "apps/api": ["vault"] },
@@ -306,7 +306,8 @@ test("the rest of the configuration does not change", () => {
   const result = applyExtensions(declared, extensions(vault), noFile);
 
   expect(result).not.toBe(declared);
-  expect(result.branches).toEqual({ production: "main", staging: "develop" });
+  expect(result.branches).toEqual(before.branches);
+  expect(result.branches.exempt).toEqual(["bot/**"]);
   expect(result.limits).toEqual({ changedLines: 100, dependencyAge: 7 });
   expect(result.adapter).toBe("fake");
   expect(result.profiles).toEqual({ "apps/api": ["vault"] });
