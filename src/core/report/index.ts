@@ -1,3 +1,10 @@
+export {
+  codeBlock,
+  COMMENT_MARK,
+  inlineCode,
+  MAX_COMMENT,
+  renderComment,
+} from "./comment.js";
 export { joinReports } from "./join.js";
 export type { HalfText } from "./join.js";
 export { MAX_REPORT, parseReport } from "./parse.js";
