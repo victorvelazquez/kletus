@@ -136,10 +136,14 @@ from the default branch, so a pull request cannot edit them.
 | `run`     | Runs `setup`, and then `gate --only run`, on the merged change | Nothing                  |
 | `verdict` | Runs [`kletus publish`](#kletus-publish) with the two reports  | Write statuses, comments |
 
-Only `run` runs code of the change, and it gets no secret. `verdict` always
-answers, also when another job fails: without a report the result is
-`incomplete`, and without Kletus the status is an error. When the change has
-conflicts with its base, `run` is skipped and the report says so.
+Only `run` runs code of the change, and it gets no secret. `verdict` runs also
+when another job fails: without a report the result is `incomplete`, and
+without Kletus the status is an error. When the change has conflicts with its
+base, `run` is skipped and the report says so.
+
+In two cases there is no answer, and the status stays as it was, which is
+pending once `start` has run: when the run is cancelled, and when GitHub does
+not take the status.
 
 The file describes its inputs. `setup` has the commands that prepare the
 repository, such as `npm ci`. They can write only files that Git ignores: with
@@ -149,7 +153,8 @@ What the workflow does not stop:
 
 - The code of the change can forge the results of the checks that run it: C02,
   C04, C05, C06 and C13 to C15. It cannot forge the ones that read.
-- Whoever can write to the repository can set the status by hand.
+- Whoever can write to the repository can set the status by hand. They can
+  also edit the workflow in the default branch, if it is not protected.
 - An old success stays until `start` runs again, for example after somebody
   edits the title. Do not use the automatic merge of GitHub.
 - A success does not expire when the base moves. After a conflict is solved
