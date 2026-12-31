@@ -5,8 +5,8 @@
 change. It trusts less than `check` does: whoever wrote the change does not
 choose the rules.
 
-No workflow runs it yet: the tasks of milestone 2 of the
-[roadmap](roadmap.md) build one.
+No repository runs it in CI yet: [its workflow](#the-workflow) is not
+finished, and the [roadmap](roadmap.md) says what is left.
 
 ## Usage
 
@@ -122,6 +122,21 @@ runs it needs its own `timeout-minutes`.
 The report and the exit codes are the ones of
 [`check`](check.md#the-report), with `gate` in `command`. Any code other
 than 0 means that the change does not pass.
+
+## The workflow
+
+`.github/workflows/kletus.yml` is for a repository to call from a workflow on
+`pull_request_target`. Do not call it yet: it has only its first two jobs,
+and the status would stay in pending.
+
+- `start` sets the status `kletus/<base branch>` to pending.
+- `read` builds Kletus, merges the pull request into its base and runs
+  `gate --only read` on the result. It runs nothing of the change. When the
+  two have conflicts, the report is `incomplete` and says so.
+
+A repository that keeps files with CRLF and has `text` in `.gitattributes`
+has changes on disk as soon as it is cloned, so its result is `incomplete`.
+Run `git add --renormalize .` and commit.
 
 ## kletus publish
 
