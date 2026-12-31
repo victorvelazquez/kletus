@@ -6,6 +6,8 @@ import { COMMENT_MARK } from "../core/report/index.js";
 const AUTHOR = "github-actions[bot]";
 const PAGE = 100;
 const TIMEOUT_MS = 30_000;
+/** The longest description of a status that GitHub takes, in characters. */
+const MAX_DESCRIPTION = 140;
 
 export interface GitHubOptions {
   /** The address of the API: GITHUB_API_URL. */
@@ -23,6 +25,32 @@ export interface GitHub {
    * body has to start with COMMENT_MARK: the next run finds it by that.
    */
   comment(pull: number, body: string): Promise<void>;
+  /** What a pull request is now. */
+  readPull(pull: number): Promise<Pull>;
+  /** The open pull requests into this branch that end in this commit. */
+  openPulls(commit: string, base: string): Promise<Pull[]>;
+  /** A long description is cut. */
+  setStatus(commit: string, status: Status): Promise<void>;
+}
+
+/** What the gate looks at of a pull request. */
+export interface Pull {
+  number: number;
+  /** The last commit of its branch. */
+  head: string;
+  /** The name of the branch it goes into. */
+  base: string;
+  /** The name of its own branch. */
+  branch: string;
+  title: string;
+}
+
+export interface Status {
+  context: string;
+  state: "success" | "failure" | "error";
+  description: string;
+  /** Where the details are. */
+  url: string;
 }
 
 /** A request that failed. Its text never has the token or the answer. */
@@ -51,6 +79,32 @@ function idOf(value: unknown, what: string): string {
     throw new GitHubError(`the number of the ${what} is not valid`);
   }
   return String(value);
+}
+
+/** A commit as it goes in an address. */
+function checkCommit(commit: string): string {
+  if (!/^[0-9a-f]{40}$/.test(commit)) {
+    throw new GitHubError("the commit is not valid");
+  }
+  return commit;
+}
+
+function toPull(value: unknown): Pull {
+  if (isFields(value) && isFields(value["head"]) && isFields(value["base"])) {
+    const { number, title, head, base } = value;
+    const { sha, ref: branch } = head;
+    const { ref } = base;
+    if (
+      typeof number === "number" &&
+      typeof title === "string" &&
+      typeof sha === "string" &&
+      typeof branch === "string" &&
+      typeof ref === "string"
+    ) {
+      return { number, head: sha, base: ref, branch, title };
+    }
+  }
+  throw new GitHubError("GitHub answered no pull request");
 }
 
 export function createGitHub(options: GitHubOptions): GitHub {
@@ -103,10 +157,17 @@ export function createGitHub(options: GitHubOptions): GitHub {
   }
 
   /** Each item of a list, page by page, until one page is not full. */
-  async function* items(path: string): AsyncGenerator<Fields> {
+  async function* items(
+    path: string,
+    filter: Record<string, string> = {},
+  ): AsyncGenerator<Fields> {
     for (let page = 1; ; page += 1) {
-      const query = `per_page=${String(PAGE)}&page=${String(page)}`;
-      const list = await request("GET", `${path}?${query}`);
+      const query = new URLSearchParams({
+        ...filter,
+        per_page: String(PAGE),
+        page: String(page),
+      });
+      const list = await request("GET", `${path}?${query.toString()}`);
       if (!Array.isArray(list) || !list.every(isFields)) {
         throw new GitHubError(`GitHub answered no list to GET ${path}`);
       }
@@ -127,6 +188,32 @@ export function createGitHub(options: GitHubOptions): GitHub {
         }
       }
       await request("POST", path, { body });
+    },
+
+    async readPull(pull) {
+      const path = `/pulls/${idOf(pull, "pull request")}`;
+      return toPull(await request("GET", path));
+    },
+
+    async openPulls(commit, base) {
+      const head = checkCommit(commit);
+      const pulls: Pull[] = [];
+      // Not the list of the commit: GitHub promises the open ones there only
+      // when the commit is not in the default branch.
+      for await (const item of items("/pulls", { state: "open", base })) {
+        const pull = toPull(item);
+        if (pull.head === head) pulls.push(pull);
+      }
+      return pulls;
+    },
+
+    async setStatus(commit, { context, state, description, url }) {
+      await request("POST", `/statuses/${checkCommit(commit)}`, {
+        context,
+        state,
+        description: description.slice(0, MAX_DESCRIPTION),
+        target_url: url,
+      });
     },
   };
 }
