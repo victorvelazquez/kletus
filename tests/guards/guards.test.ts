@@ -12,6 +12,7 @@ const GUARD_TESTS = [
   "architecture.test.ts",
   "codeowners.test.ts",
   "docs-links.test.ts",
+  "gate-workflow.test.ts",
   "kletus-config.test.ts",
   "pinned-versions.test.ts",
   "private-names.test.ts",
@@ -39,8 +40,8 @@ function only(paths: string[]): (path: string) => boolean {
 
 const IN_GUARDS = GUARD_TESTS.map((name) => `guards/${name}`);
 
-test("there are eight guard tests", () => {
-  expect(GUARD_TESTS).toHaveLength(8);
+test("there are nine guard tests", () => {
+  expect(GUARD_TESTS).toHaveLength(9);
 });
 
 test("every guard test is in tests/guards/ and none is in tests/", () => {

@@ -1,0 +1,212 @@
+# The gate, for a repository to call from a workflow that runs on
+# pull_request_target. That event takes both files from the default branch, so
+# a pull request cannot edit them.
+#
+# Its jobs, checked by tests/guards/gate-workflow.test.ts:
+# - `start` sets the status to pending;
+# - `read` builds Kletus, merges the pull request into its base and runs the
+#   checks that only read. `allow-unsafe-pr-checkout` is safe there because
+#   nothing of the change runs: Git and the gate look at its files as data,
+#   and the job has a token that can only read.
+# The job that runs the code of the change and the one that publishes the
+# result are not here yet, so nothing may call this file.
+#
+# No text of the pull request is inside a script: it goes through the
+# environment.
+name: Kletus gate
+
+on:
+  workflow_call:
+    inputs:
+      setup:
+        description: The commands that prepare the repository, such as npm ci.
+        type: string
+        default: ""
+      node-version:
+        description: The version of Node for the gate and for the repository.
+        type: string
+        default: "26"
+      read-timeout:
+        description: The minutes for the checks that only read.
+        type: number
+        default: 15
+      run-timeout:
+        description: The minutes for the checks that run code.
+        type: number
+        default: 30
+
+permissions: {}
+
+# One run for each commit and base: an old one that ends late would write over
+# the status of the new one.
+concurrency:
+  group: kletus-gate-${{ github.event.pull_request.head.sha }}-${{ github.event.pull_request.base.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  start:
+    name: start
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - name: Set the status to pending
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          KLETUS_HEAD: ${{ github.event.pull_request.head.sha }}
+          KLETUS_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          KLETUS_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          jq --null-input \
+            --arg context "kletus/${KLETUS_BASE_REF}" \
+            --arg url "${KLETUS_RUN_URL}" \
+            '{state: "pending", context: $context, target_url: $url, description: "The gate is running"}' |
+            curl --fail --silent --show-error --max-time 30 --output /dev/null \
+              --header "Authorization: Bearer ${GITHUB_TOKEN}" \
+              --header "Accept: application/vnd.github+json" \
+              --data @- \
+              "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/statuses/${KLETUS_HEAD}"
+
+  read:
+    name: read
+    runs-on: ubuntu-26.04
+    timeout-minutes: ${{ inputs.read-timeout }}
+    permissions:
+      contents: read
+    outputs:
+      attempt: ${{ github.run_attempt }}
+      kletus: ${{ steps.kletus.outputs.artifact-id }}
+      report: ${{ steps.report.outputs.artifact-id }}
+      change: ${{ steps.change.outputs.artifact-id }}
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      # SHA-256 of gitleaks_8.30.1_linux_x64.tar.gz, from the checksums file
+      # published with that release.
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - name: Get Kletus, at the commit of this file
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: kletus
+          persist-credentials: false
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          package-manager-cache: false
+      - name: Build Kletus
+        working-directory: kletus
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          npm prune --omit=dev --ignore-scripts
+      - name: Install gitleaks
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --location --output gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum --check
+          mkdir gitleaks
+          tar -xzf gitleaks.tar.gz -C gitleaks gitleaks
+          echo "${RUNNER_TEMP}/gitleaks" >> "${GITHUB_PATH}"
+      # Before anything of the pull request is on this machine.
+      - name: Keep the built Kletus
+        id: kletus
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kletus
+          path: |
+            kletus/dist
+            kletus/package.json
+            kletus/node_modules
+          if-no-files-found: error
+          retention-days: 1
+      - name: Get the change, as data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Not the fork: there, origin/<base> is a branch of its author.
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: change
+          fetch-depth: 0
+          persist-credentials: false
+          allow-unsafe-pr-checkout: true
+      # From the base, so that the .gitattributes of the base decide how to
+      # merge. Git writes the paths of the change as they are, and a line that
+      # starts with :: is a command for GitHub: nothing of it is shown.
+      - name: Merge the change into its base
+        id: merge
+        working-directory: change
+        env:
+          KLETUS_HEAD: ${{ github.event.pull_request.head.sha }}
+          KLETUS_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          GIT_LFS_SKIP_SMUDGE: "1"
+          GIT_AUTHOR_NAME: Kletus
+          GIT_AUTHOR_EMAIL: kletus@example.invalid
+          GIT_COMMITTER_NAME: Kletus
+          GIT_COMMITTER_EMAIL: kletus@example.invalid
+        run: |
+          mkdir "${RUNNER_TEMP}/report"
+          git checkout --quiet --force --detach "refs/remotes/origin/${KLETUS_BASE_REF}" > /dev/null 2>&1 ||
+            { echo "Git could not check out the base"; exit 1; }
+          code=0
+          git merge --no-ff --quiet --no-stat --message "Merge the change" "${KLETUS_HEAD}" > /dev/null 2>&1 || code=$?
+          # A conflict is an answer, and it goes in the report. Git also ends
+          # with 1 when it could not try: then the job fails without one.
+          if [ "${code}" -eq 0 ]; then
+            echo "merged=yes" >> "${GITHUB_OUTPUT}"
+          elif [ -n "$(git ls-files --unmerged)" ]; then
+            echo "The change has conflicts with its base"
+            jq --null-input '{
+              schema: 1, command: "gate", only: "read", result: "incomplete",
+              error: {kind: "git", messages: ["The change has conflicts with its base: solve them and push."]},
+              base: null, head: null, config: null, risk: null,
+              notApplicable: [], checks: [], findings: []
+            }' > "${RUNNER_TEMP}/report/report.json"
+          else
+            echo "Git could not merge the change (${code})"
+            exit 1
+          fi
+      - name: Run the checks that only read
+        if: steps.merge.outputs.merged == 'yes'
+        working-directory: change
+        env:
+          KLETUS_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          KLETUS_BRANCH: ${{ github.event.pull_request.head.ref }}
+          KLETUS_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          code=0
+          node "${GITHUB_WORKSPACE}/kletus/dist/cli.js" gate --only=read --json \
+            "--base=refs/remotes/origin/${KLETUS_BASE_REF}" \
+            "--branch=${KLETUS_BRANCH}" \
+            "--title=${KLETUS_TITLE}" \
+            > "${RUNNER_TEMP}/report/report.json" || code=$?
+          # 1 and 2 are answers, and another job gives the verdict.
+          test "${code}" -le 2
+      - name: Keep the report
+        id: report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-read
+          path: ${{ runner.temp }}/report/report.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Pack the merged change
+        if: steps.merge.outputs.merged == 'yes'
+        run: tar -cf "${RUNNER_TEMP}/change.tar" change
+      - name: Keep the merged change
+        id: change
+        if: steps.merge.outputs.merged == 'yes'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: change
+          path: ${{ runner.temp }}/change.tar
+          if-no-files-found: error
+          retention-days: 1
