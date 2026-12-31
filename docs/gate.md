@@ -11,6 +11,7 @@ No workflow runs it yet: the tasks of milestone 2 of the
 ## Usage
 
     kletus gate [--json] --base <ref> --branch <name> [--only read|run]
+                [--title <text>]
 
 | Option            | Effect                                                                     |
 | ----------------- | -------------------------------------------------------------------------- |
@@ -18,12 +19,23 @@ No workflow runs it yet: the tasks of milestone 2 of the
 | `--base <ref>`    | The commit or the branch the pull request goes into                        |
 | `--branch <name>` | The name of the branch of the pull request, for C03, C27                   |
 | `--only <half>`   | `read` or `run`: only the checks that read, or only the ones that run code |
+| `--title <text>`  | The title of the pull request, for C26                                     |
 
 `--base` and `--branch` are required: in CI, `HEAD` is not on a branch, and
 the gate does not guess. Write `--branch=<name>`, with the equals sign: a
-name that starts with a hyphen is a usage error without it. The name of a
-branch is text that whoever opens the pull request writes. In a workflow,
-pass it through an environment variable, never inside the script.
+name that starts with a hyphen is a usage error without it. Write
+`--title=<text>` in the same way. The name of a branch and the title are text
+that whoever opens the pull request writes. In a workflow, pass them through
+environment variables, never inside the script.
+
+A squash merge makes the title the message that stays, so C26 blocks one that
+is not `type(scope): result`, with the rule `title-format`. A title with a
+line break, or with a control or format character, does not pass either, and
+neither does an empty one. Some emoji carry a format character. GitHub names
+the pull request of a revert `Revert "..."`: edit that title.
+
+Without `--title`, nobody looks at the title. With `--only run` the option
+does nothing, because C26 is one of the checks that read.
 
 ## What it judges
 

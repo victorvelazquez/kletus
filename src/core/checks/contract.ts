@@ -53,6 +53,8 @@ export interface CheckContext {
    * is not on a branch in CI. Without it, a check reads the current branch.
    */
   branch?: string;
+  /** The title of the pull request, when the command was given one. */
+  title?: string;
   /** From the adapter the repository declares, when it brings one. */
   dependencies?: DependencySource;
 }
