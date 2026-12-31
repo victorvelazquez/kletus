@@ -5,8 +5,8 @@
 change. It trusts less than `check` does: whoever wrote the change does not
 choose the rules.
 
-No repository runs it in CI yet: [its workflow](#the-workflow) is not
-finished, and the [roadmap](roadmap.md) says what is left.
+No repository runs it in CI yet: [its workflow](#the-workflow) has not run on
+GitHub, and the [roadmap](roadmap.md) says what is left.
 
 ## Usage
 
@@ -125,14 +125,37 @@ than 0 means that the change does not pass.
 
 ## The workflow
 
-`.github/workflows/kletus.yml` is for a repository to call from a workflow on
-`pull_request_target`. Do not call it yet: it has only its first two jobs,
-and the status would stay in pending.
+`.github/workflows/kletus.yml` is for a repository to call, at a fixed
+commit, from a workflow on `pull_request_target`. That event takes both files
+from the default branch, so a pull request cannot edit them.
 
-- `start` sets the status `kletus/<base branch>` to pending.
-- `read` builds Kletus, merges the pull request into its base and runs
-  `gate --only read` on the result. It runs nothing of the change. When the
-  two have conflicts, the report is `incomplete` and says so.
+| Job       | What it does                                                   | Its token can            |
+| --------- | -------------------------------------------------------------- | ------------------------ |
+| `start`   | Sets the status `kletus/<base branch>` to pending              | Write statuses           |
+| `read`    | Merges the change into its base and runs `gate --only read`    | Read the repository      |
+| `run`     | Runs `setup`, and then `gate --only run`, on the merged change | Nothing                  |
+| `verdict` | Runs [`kletus publish`](#kletus-publish) with the two reports  | Write statuses, comments |
+
+Only `run` runs code of the change, and it gets no secret. `verdict` always
+answers, also when another job fails: without a report the result is
+`incomplete`, and without Kletus the status is an error. When the change has
+conflicts with its base, `run` is skipped and the report says so.
+
+The file describes its inputs. `setup` has the commands that prepare the
+repository, such as `npm ci`. They can write only files that Git ignores: with
+anything else on disk the result is `incomplete`, and it names the file.
+
+What the workflow does not stop:
+
+- The code of the change can forge the results of the checks that run it: C02,
+  C04, C05, C06 and C13 to C15. It cannot forge the ones that read.
+- Whoever can write to the repository can set the status by hand.
+- An old success stays until `start` runs again, for example after somebody
+  edits the title. Do not use the automatic merge of GitHub.
+- A success does not expire when the base moves. After a conflict is solved
+  in the base, run the gate again by hand.
+- Another open pull request with the same commit and base keeps the first one
+  without a success. Close it and run the gate again.
 
 A repository that keeps files with CRLF and has `text` in `.gitattributes`
 has changes on disk as soon as it is cloned, so its result is `incomplete`.

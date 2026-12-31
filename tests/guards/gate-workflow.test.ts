@@ -1,18 +1,17 @@
 import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { expect, test } from "vitest";
 import { parse } from "yaml";
 
 interface Step {
   name?: string;
-  id?: string;
-  if?: string;
   uses?: string;
-  with?: Record<string, unknown>;
-  env?: Record<string, string>;
   run?: string;
 }
 
 interface Job {
+  if?: string;
+  needs?: string[];
   "runs-on"?: string;
   "timeout-minutes"?: unknown;
   permissions?: unknown;
@@ -43,88 +42,205 @@ const MERGED = "steps.merge.outputs.merged == 'yes'";
 const PERMISSIONS: Record<string, unknown> = {
   start: { statuses: "write" },
   read: { contents: "read" },
+  run: {},
+  verdict: { "pull-requests": "write", statuses: "write" },
 };
 const LIMITS: Record<string, unknown> = {
   start: 5,
   read: "${{ inputs.read-timeout }}",
+  run: "${{ inputs.run-timeout }}",
+  verdict: 5,
+};
+/** What each job waits for, and when it runs. */
+const ORDER: Record<string, [needs?: string[], condition?: string]> = {
+  start: [],
+  read: [],
+  run: [["read"], "needs.read.outputs.change != ''"],
+  verdict: [["start", "read", "run"], "${{ !cancelled() }}"],
 };
 /** Another job gets an artifact by its number, never by its name. */
-const OUTPUTS = {
-  attempt: "${{ github.run_attempt }}",
-  kletus: "${{ steps.kletus.outputs.artifact-id }}",
-  report: "${{ steps.report.outputs.artifact-id }}",
-  change: "${{ steps.change.outputs.artifact-id }}",
-};
-const WITH_TOKEN = ["start"];
-
-/**
- * The steps of each job, in order, with their conditions. Kletus is on its
- * way before anything of the change is on the machine.
- */
-const STEPS: Record<string, [name: string, condition?: string][]> = {
-  start: [["Set the status to pending"]],
-  read: [
-    ["Get Kletus, at the commit of this file"],
-    ["Install Node"],
-    ["Build Kletus"],
-    ["Install gitleaks"],
-    ["Keep the built Kletus"],
-    ["Get the change, as data"],
-    ["Merge the change into its base"],
-    ["Run the checks that only read", MERGED],
-    ["Keep the report"],
-    ["Pack the merged change", MERGED],
-    ["Keep the merged change", MERGED],
-  ],
-};
-
-/** What each checkout gets, whole. */
-const CHECKOUTS = [
-  {
-    repository: "${{ job.workflow_repository }}",
-    ref: "${{ job.workflow_sha }}",
-    path: "kletus",
-    "persist-credentials": false,
+const ATTEMPT = "${{ github.run_attempt }}";
+const REPORT = "${{ steps.report.outputs.artifact-id }}";
+const OUTPUTS: Record<string, unknown> = {
+  read: {
+    attempt: ATTEMPT,
+    kletus: "${{ steps.kletus.outputs.artifact-id }}",
+    report: REPORT,
+    change: "${{ steps.change.outputs.artifact-id }}",
   },
-  {
-    repository: "${{ github.repository }}",
-    ref: "${{ github.event.pull_request.head.sha }}",
-    path: "change",
-    "fetch-depth": 0,
-    "persist-credentials": false,
-    "allow-unsafe-pr-checkout": true,
-  },
-];
+  run: { attempt: ATTEMPT, report: REPORT },
+};
+/** Every setting a job may have. Only `read` has an environment. */
+const SETTINGS =
+  /^(?:start|read|run|verdict)\.(?:name|needs|if|runs-on|timeout-minutes|permissions|outputs|steps)$|^read\.env$/;
+const WITH_TOKEN = ["start", "verdict"];
 
 const HEAD = `\${{ ${PULL}.head.sha }}`;
 const BASE = `\${{ ${PULL}.base.ref }}`;
-/** The environment of each step that has one, whole. */
-const ENVIRONMENTS: Record<string, Record<string, string>> = {
-  "Set the status to pending": {
+const TITLES = {
+  KLETUS_BASE_REF: BASE,
+  KLETUS_BRANCH: `\${{ ${PULL}.head.ref }}`,
+  KLETUS_TITLE: `\${{ ${PULL}.title }}`,
+};
+const STATUS = {
+  env: {
     GITHUB_TOKEN: "${{ github.token }}",
     KLETUS_HEAD: HEAD,
     KLETUS_BASE_REF: BASE,
     KLETUS_RUN_URL:
       "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}",
   },
-  "Merge the change into its base": {
-    KLETUS_HEAD: HEAD,
-    KLETUS_BASE_REF: BASE,
-    GIT_LFS_SKIP_SMUDGE: "1",
-    GIT_AUTHOR_NAME: "Kletus",
-    GIT_AUTHOR_EMAIL: "kletus@example.invalid",
-    GIT_COMMITTER_NAME: "Kletus",
-    GIT_COMMITTER_EMAIL: "kletus@example.invalid",
+};
+const NODE = {
+  uses: "actions/setup-node",
+  with: {
+    "node-version": "${{ inputs.node-version }}",
+    "package-manager-cache": false,
   },
-  "Run the checks that only read": {
-    KLETUS_BASE_REF: BASE,
-    KLETUS_BRANCH: `\${{ ${PULL}.head.ref }}`,
-    KLETUS_TITLE: `\${{ ${PULL}.title }}`,
+};
+const upload = (id: string, name: string, path: string): object => ({
+  id,
+  uses: "actions/upload-artifact",
+  with: { name, path, "if-no-files-found": "error", "retention-days": 1 },
+});
+/** By its number, and to a folder of its own. */
+const download = (id: string, folder: string): object => ({
+  uses: "actions/download-artifact",
+  with: {
+    "artifact-ids": `\${{ steps.ids.outputs.${id} }}`,
+    path: `\${{ runner.temp }}/${folder}`,
+  },
+});
+/** A report that does not arrive is an answer: the result is incomplete. */
+const downloadReport = (id: string): object => ({
+  if: `steps.ids.outputs.${id} != ''`,
+  "continue-on-error": true,
+  ...download(id, `report-${id}`),
+});
+const REPORT_FILE = "${{ runner.temp }}/report/report.json";
+
+/**
+ * The steps of each job, in order, each one whole but for its script and the
+ * commit of its action. In `read`, Kletus is on its way before anything of
+ * the change is on the machine.
+ */
+const STEPS: Record<string, Record<string, object>> = {
+  start: { "Set the status to pending": STATUS },
+  read: {
+    "Get Kletus, at the commit of this file": {
+      uses: "actions/checkout",
+      with: {
+        repository: "${{ job.workflow_repository }}",
+        ref: "${{ job.workflow_sha }}",
+        path: "kletus",
+        "persist-credentials": false,
+      },
+    },
+    "Install Node": NODE,
+    "Build Kletus": { "working-directory": "kletus" },
+    "Install gitleaks": { "working-directory": "${{ runner.temp }}" },
+    "Keep the built Kletus": upload(
+      "kletus",
+      "kletus",
+      "kletus/dist\nkletus/package.json\nkletus/node_modules\n",
+    ),
+    "Get the change, as data": {
+      uses: "actions/checkout",
+      with: {
+        repository: "${{ github.repository }}",
+        ref: HEAD,
+        path: "change",
+        "fetch-depth": 0,
+        "persist-credentials": false,
+        "allow-unsafe-pr-checkout": true,
+      },
+    },
+    "Merge the change into its base": {
+      id: "merge",
+      "working-directory": "change",
+      env: {
+        KLETUS_HEAD: HEAD,
+        KLETUS_BASE_REF: BASE,
+        GIT_LFS_SKIP_SMUDGE: "1",
+        GIT_AUTHOR_NAME: "Kletus",
+        GIT_AUTHOR_EMAIL: "kletus@example.invalid",
+        GIT_COMMITTER_NAME: "Kletus",
+        GIT_COMMITTER_EMAIL: "kletus@example.invalid",
+      },
+    },
+    "Run the checks that only read": {
+      if: MERGED,
+      "working-directory": "change",
+      env: TITLES,
+    },
+    "Keep the report": upload("report", "report-read", REPORT_FILE),
+    "Pack the merged change": { if: MERGED },
+    "Keep the merged change": {
+      if: MERGED,
+      ...upload("change", "change", "${{ runner.temp }}/change.tar"),
+    },
+  },
+  run: {
+    "Check the numbers of Kletus and the change": {
+      id: "ids",
+      env: {
+        KLETUS_ID: "${{ needs.read.outputs.kletus }}",
+        CHANGE_ID: "${{ needs.read.outputs.change }}",
+      },
+    },
+    "Install Node": NODE,
+    "Get Kletus": download("kletus", "kletus"),
+    "Get the merged change": download("change", "change"),
+    "Unpack the merged change": {},
+    "Prepare the repository": {
+      "working-directory": "change",
+      env: { KLETUS_SETUP: "${{ inputs.setup }}" },
+    },
+    "Run the checks that run code": {
+      "working-directory": "change",
+      env: TITLES,
+    },
+    "Keep the report of the code": upload("report", "report-run", REPORT_FILE),
+  },
+  verdict: {
+    "Check the numbers of Kletus and the reports": {
+      id: "ids",
+      env: {
+        KLETUS_ID: "${{ needs.read.outputs.kletus }}",
+        READ_ID: "${{ needs.read.outputs.report }}",
+        RUN_ID: "${{ needs.run.outputs.report }}",
+      },
+    },
+    "Install Node": NODE,
+    "Get the report of the code": downloadReport("run"),
+    "Get the report of the reading": downloadReport("read"),
+    "Get Kletus": download("kletus", "kletus"),
+    "Publish the result": {
+      id: "publish",
+      env: {
+        ...STATUS.env,
+        ...TITLES,
+        KLETUS_PR: `\${{ ${PULL}.number }}`,
+        KLETUS_READ_ATTEMPT: "${{ needs.read.outputs.attempt }}",
+        KLETUS_RUN_ATTEMPT: "${{ needs.run.outputs.attempt }}",
+      },
+    },
+    "Say that the gate could not run": {
+      if: "${{ !cancelled() && steps.publish.outputs.answered != 'yes' }}",
+      ...STATUS,
+    },
   },
 };
 
+const COULD_NOT = "Say that the gate could not run";
+const NUMBERS_RUN = "Check the numbers of Kletus and the change";
+const NUMBERS_VERDICT = "Check the numbers of Kletus and the reports";
 /** What the script of a step cannot lose. */
 const KEPT: [step: string, text: string][] = [
+  [COULD_NOT, '"kletus/${KLETUS_BASE_REF}"'],
+  [COULD_NOT, "--fail "],
+  [COULD_NOT, "/statuses/${KLETUS_HEAD}"],
+  [COULD_NOT, 'state: "error"'],
   ["Set the status to pending", '"kletus/${KLETUS_BASE_REF}"'],
   ["Set the status to pending", 'state: "pending"'],
   ["Set the status to pending", "--fail "],
@@ -144,17 +260,33 @@ const KEPT: [step: string, text: string][] = [
   ],
   ["Run the checks that only read", '"--branch=${KLETUS_BRANCH}"'],
   ["Run the checks that only read", '"--title=${KLETUS_TITLE}"'],
-  ["Run the checks that only read", 'test "${code}" -le 2'],
+  ["Run the checks that only read", 'test "${code}" -le 2\n'],
+  ["Build Kletus", "npm prune --omit=dev --ignore-scripts"],
+  [NUMBERS_RUN, '[[ "${KLETUS_ID}" =~ ^[0-9]+$ ]] || exit 1'],
+  [NUMBERS_RUN, '[[ "${CHANGE_ID}" =~ ^[0-9]+$ ]] || exit 1'],
+  ["Unpack the merged change", 'tar -xf "${RUNNER_TEMP}/change/change.tar"'],
+  ["Prepare the repository", 'bash -euo pipefail "${RUNNER_TEMP}/setup.sh"'],
+  ["Run the checks that run code", 'cli.js" gate --only=run --json'],
+  ["Run the checks that run code", '"--base=refs/remotes/origin/${KLETUS_BASE'],
+  ["Run the checks that run code", '"--branch=${KLETUS_BRANCH}"'],
+  ["Run the checks that run code", '"--title=${KLETUS_TITLE}"'],
+  ["Run the checks that run code", 'test "${code}" -le 2\n'],
+  [NUMBERS_VERDICT, '[[ "${KLETUS_ID}" =~ ^[0-9]+$ ]] || exit 1'],
+  [NUMBERS_VERDICT, 'if [[ "${READ_ID}" =~ ^[0-9]+$ ]]; then'],
+  [NUMBERS_VERDICT, 'if [[ "${RUN_ID}" =~ ^[0-9]+$ ]]; then'],
+  ["Publish the result", '"--read=${RUNNER_TEMP}/report-read/report.json"'],
+  ["Publish the result", '"--run=${RUNNER_TEMP}/report-run/report.json"'],
+  ["Publish the result", "if grep --quiet '^kletus gate: '"],
+  ["Publish the result", 'exit "${code}"\n'],
 ];
 
 const PINNED = /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/;
 
 /** The whole of what an expression may name. `toJSON(github)` has the token. */
 const NAMES =
-  /^(?:github\.(?:token|repository|server_url|run_id|run_attempt|event\.pull_request\.(?:title|head\.sha|head\.ref|base\.ref))|job\.workflow_(?:repository|sha)|runner\.temp|inputs\.(?:node-version|read-timeout)|steps\.(?:kletus|report|change)\.outputs\.artifact-id)$/;
+  /^(?:github\.(?:token|repository|server_url|run_id|run_attempt|event\.pull_request\.(?:number|title|head\.sha|head\.ref|base\.ref))|job\.workflow_(?:repository|sha)|runner\.temp|inputs\.(?:setup|node-version|read-timeout|run-timeout)|steps\.(?:kletus|report|change)\.outputs\.artifact-id|steps\.ids\.outputs\.(?:kletus|change|read|run)|needs\.read\.outputs\.(?:attempt|kletus|report|change)|needs\.run\.outputs\.(?:attempt|report)|!cancelled\(\)(?: && steps\.publish\.outputs\.answered != 'yes')?)$/;
 
-const same = (a: unknown, b: unknown): boolean =>
-  JSON.stringify(a) === JSON.stringify(b);
+const same = (a: unknown, b: unknown): boolean => isDeepStrictEqual(a, b);
 
 /** Every expression of a part of the workflow, without its braces. */
 const expressions = (part: unknown): string[] =>
@@ -162,41 +294,27 @@ const expressions = (part: unknown): string[] =>
     (match[1] ?? "").trim(),
   );
 
-const isAction = (step: Step, name: string): boolean =>
-  step.uses?.startsWith(`actions/${name}@`) === true;
-
 const stepsOf = (workflow: Workflow): Step[] =>
   Object.values(workflow.jobs).flatMap(({ steps }) => steps);
 
-function stepProblems(id: string, step: Step): string[] {
+function stepProblems(id: string, step: Step, place: number): string[] {
   const found: string[] = [];
-  const { name = "", uses, run = "", with: given = {} } = step;
-  if (!same(step.env, ENVIRONMENTS[name])) {
-    found.push(`${id}: other environment in ${name}`);
+  const { name = "", uses, run, ...rest } = step;
+  const action = uses?.split("@")[0];
+  const whole = action === undefined ? rest : { ...rest, uses: action };
+  if (!same(whole, STEPS[id]?.[name])) {
+    found.push(`${id}: other step ${String(place)}`);
   }
   for (const [owner, text] of KEPT) {
-    if (owner === name && !run.includes(text)) {
+    if (owner === name && run?.includes(text) !== true) {
       found.push(`${name}: lost ${text}`);
     }
   }
   if (uses !== undefined && !PINNED.test(uses)) {
     found.push(`${id}: ${uses} is not pinned to a commit`);
   }
-  if (run.includes("${{")) found.push(`${id}: an expression inside a script`);
-  if (uses?.includes("/cache") === true) found.push(`${id}: uses the cache`);
-  if (
-    isAction(step, "setup-node") &&
-    given["package-manager-cache"] !== false
-  ) {
-    found.push(`${id}: setup-node may use the cache`);
-  }
-  if (isAction(step, "upload-artifact")) {
-    if (given["if-no-files-found"] !== "error") {
-      found.push(`${id}: may keep nothing`);
-    }
-    if (given["retention-days"] !== 1) {
-      found.push(`${id}: keeps an artifact for more than a day`);
-    }
+  if (run?.includes("${{") === true) {
+    found.push(`${id}: an expression inside a script`);
   }
   return found;
 }
@@ -221,9 +339,6 @@ function problems(workflow: Workflow): string[] {
   if (!same(workflow.defaults, { run: { shell: "bash" } })) {
     found.push("a script may hide an error");
   }
-  if (!same(jobs["read"]?.outputs, OUTPUTS)) {
-    found.push("read: other outputs");
-  }
   if (!same(Object.keys(jobs), Object.keys(PERMISSIONS))) {
     found.push("the jobs are not the ones of the gate");
   }
@@ -241,6 +356,13 @@ function problems(workflow: Workflow): string[] {
     if (!same(job.permissions, PERMISSIONS[id])) {
       found.push(`${id}: other permissions`);
     }
+    if (!same([job.needs, job.if], [ORDER[id]?.[0], ORDER[id]?.[1]])) {
+      found.push(`${id}: other order`);
+    }
+    if (!Object.keys(job).every((key) => SETTINGS.test(`${id}.${key}`))) {
+      found.push(`${id}: other settings`);
+    }
+    if (!same(job.outputs, OUTPUTS[id])) found.push(`${id}: other outputs`);
     if (!WITH_TOKEN.includes(id) && expressions(job).includes("github.token")) {
       found.push(`${id}: gets the token`);
     }
@@ -248,16 +370,12 @@ function problems(workflow: Workflow): string[] {
     if (job["timeout-minutes"] !== LIMITS[id]) {
       found.push(`${id}: other time limit`);
     }
-    const steps = job.steps.map((step) => [step.name, step.if]);
-    const expected = STEPS[id]?.map(([name, condition]) => [name, condition]);
-    if (!same(steps, expected)) found.push(`${id}: other steps`);
-    found.push(...job.steps.flatMap((step) => stepProblems(id, step)));
+    const names = job.steps.map(({ name }) => name);
+    if (!same(names, Object.keys(STEPS[id] ?? {}))) {
+      found.push(`${id}: other steps`);
+    }
+    found.push(...job.steps.flatMap((step, i) => stepProblems(id, step, i)));
   }
-
-  const checkouts = stepsOf(workflow)
-    .filter((step) => isAction(step, "checkout"))
-    .map((step) => step.with);
-  if (!same(checkouts, CHECKOUTS)) found.push("a checkout gets something else");
   return found;
 }
 
@@ -273,7 +391,6 @@ test.each(KEPT)("the check catches %s without %s", (name, text) => {
   expect(problems(workflow)).toEqual([`${name}: lost ${text}`]);
 });
 
-const CHECKOUT = "a checkout gets something else";
 const TOKEN = "${{ github.token }}";
 
 /** Each damage is a path of the file, with what goes there instead. */
@@ -299,7 +416,6 @@ test.each<[path: string, value: unknown, problem: string]>([
   ],
   ["jobs.start.runs-on", "ubuntu-latest", "start: other runner"],
   ["jobs.read.timeout-minutes", undefined, "read: other time limit"],
-  ["jobs.read.steps.7.if", undefined, "read: other steps"],
   ["jobs.read.steps.11", { run: "npm ci" }, "read: other steps"],
   [
     "jobs.read.steps.1.uses",
@@ -307,34 +423,29 @@ test.each<[path: string, value: unknown, problem: string]>([
     "read: a/b@v7 is not pinned to a commit",
   ],
   ["jobs.read.steps.2.run", TOKEN, "read: an expression inside a script"],
-  ["jobs.read.steps.2.uses", "actions/cache@v5", "read: uses the cache"],
-  ["jobs.read.steps.1.with", {}, "read: setup-node may use the cache"],
-  [
-    "jobs.read.steps.4.with.if-no-files-found",
-    "warn",
-    "read: may keep nothing",
-  ],
-  [
-    "jobs.read.steps.10.with.retention-days",
-    undefined,
-    "read: keeps an artifact for more than a day",
-  ],
-  ["jobs.read.steps.0.with.ref", "main", CHECKOUT],
-  ["jobs.read.steps.0.with.persist-credentials", undefined, CHECKOUT],
-  ["jobs.read.steps.5.with.repository", undefined, CHECKOUT],
-  ["jobs.read.steps.5.with.ref", "refs/pull/1/merge", CHECKOUT],
-  ["jobs.read.steps.5.with.fetch-depth", undefined, CHECKOUT],
-  ["jobs.read.steps.5.with.persist-credentials", undefined, CHECKOUT],
-  [
-    "jobs.read.steps.6.env.GIT_LFS_SKIP_SMUDGE",
-    undefined,
-    "read: other environment in Merge the change into its base",
-  ],
-  [
-    "jobs.read.steps.7.env.KLETUS_TITLE",
-    undefined,
-    "read: other environment in Run the checks that only read",
-  ],
+  ["jobs.read.steps.7.if", undefined, "read: other step 7"],
+  ["jobs.read.steps.7.continue-on-error", true, "read: other step 7"],
+  ["jobs.read.steps.6.working-directory", undefined, "read: other step 6"],
+  ["jobs.read.steps.6.env.GIT_LFS_SKIP_SMUDGE", "0", "read: other step 6"],
+  ["jobs.read.steps.5.with.repository", undefined, "read: other step 5"],
+  ["jobs.read.steps.5.with.persist-credentials", true, "read: other step 5"],
+  ["jobs.run.permissions", undefined, "run: other permissions"],
+  ["jobs.run.permissions.contents", "read", "run: other permissions"],
+  ["jobs.run.env.A", TOKEN, "run: gets the token"],
+  ["jobs.run.needs", [], "run: other order"],
+  ["jobs.run.if", undefined, "run: other order"],
+  ["jobs.run.env.A", "a", "run: other settings"],
+  ["jobs.run.steps.3.uses", "actions/checkout@v7", "run: other step 3"],
+  ["jobs.verdict.permissions.contents", "write", "verdict: other permissions"],
+  ["jobs.verdict.needs", ["read", "run"], "verdict: other order"],
+  ["jobs.verdict.continue-on-error", true, "verdict: other settings"],
+  ["jobs.verdict.if", "always()", "verdict: other order"],
+  ["jobs.verdict.steps.2.if", undefined, "verdict: other step 2"],
+  ["jobs.verdict.steps.2.continue-on-error", false, "verdict: other step 2"],
+  ["jobs.verdict.steps.2.with.path", "kletus", "verdict: other step 2"],
+  ["jobs.verdict.steps.4.with.name", "kletus", "verdict: other step 4"],
+  ["jobs.verdict.steps.5.env.KLETUS_RUN_ATTEMPT", "1", "verdict: other step 5"],
+  ["jobs.verdict.steps.6.if", "failure()", "verdict: other step 6"],
 ])("the check catches %s as %j", (path, value, problem) => {
   const workflow = load();
   const keys = path.split(".");
