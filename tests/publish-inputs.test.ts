@@ -100,6 +100,8 @@ test.each(Object.keys(ENV))("without %s there are no inputs", (name) => {
   });
 });
 
+/** Every sign of ASCII that the address of the run cannot have. */
+const SIGNS = Array.from("!\"#$%&'()*+,;<=>?@[\\]^`{|}~");
 const LONG_URL = `https://${"a".repeat(500)}`;
 const BAD: [keyof typeof ENV, string[]][] = [
   ["GITHUB_TOKEN", ["", "a b", "a\nb", "a\n", "tokeñ", "a\u007f"]],
@@ -115,6 +117,7 @@ const BAD: [keyof typeof ENV, string[]][] = [
       "https://a.test/api/",
       "https://a.test//api",
       "https://a.test:x",
+      "https://a.test:",
       "https://user@a.test",
       "https://a.test?x",
       "https://a.test#x",
@@ -152,9 +155,9 @@ const BAD: [keyof typeof ENV, string[]][] = [
       "http://a.test/1",
       "javascript:x",
       "xhttps://a.test/1",
-      "https://a.test/x)y",
+      "https://",
+      ...SIGNS.map((sign) => `https://a.test/x${sign}y`),
       "https://a.test/x y",
-      "https://a.test/<x>",
       "https://a.test/1\n",
       `${LONG_URL}a`,
     ],
@@ -184,6 +187,7 @@ test("the problem names every bad variable", () => {
 test.each([
   "http://127.0.0.1:8080",
   "https://git-hub.a.test/api/v3",
+  "https://a.test/my-api/v3.1",
   "https://a",
 ])("the address %s is good", (api) => {
   expect(good({ GITHUB_API_URL: api }).github.api).toBe(api);
@@ -197,6 +201,26 @@ test.each(["o-1/a_b.c-D", "octo/.github", "o./r.", ".o/..r"])(
     expect(() => createGitHub(github)).not.toThrow();
   },
 );
+
+test("a token can have the first and the last sign of the range", () => {
+  expect(good({ GITHUB_TOKEN: "!a~" }).github.token).toBe("!a~");
+});
+
+test.each(["1", "10"])("the number %s is good", (number) => {
+  const { judged, read, run } = good({
+    KLETUS_PR: number,
+    GITHUB_RUN_ATTEMPT: number,
+    KLETUS_READ_ATTEMPT: number,
+    KLETUS_RUN_ATTEMPT: number,
+  });
+  expect(judged.number).toBe(Number(number));
+  expect([read, run]).toEqual(["the first: ñ", "the second"]);
+});
+
+test("the address of a run can have a dash, a port and a low line", () => {
+  const url = "https://git-hub.a.test:8443/o/my-repo_x/actions/runs/1";
+  expect(good({ KLETUS_RUN_URL: url }).url).toBe(url);
+});
 
 test("the longest number and the longest address of the run are good", () => {
   const { judged, url } = good({
