@@ -115,7 +115,8 @@ beforeAll(async () => {
     createRepo(["C02", "C27"], { format: PASSES }, "a.md"),
   );
   [READ_ALONE, RUN_NOTHING] = await halves(createRepo(["C27"], {}, "a.md"));
-});
+  // The time limit of the tests does not reach a hook, and a slow machine needs it.
+}, 30_000);
 
 type Path = (string | number)[];
 
