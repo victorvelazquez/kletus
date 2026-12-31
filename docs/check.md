@@ -33,6 +33,7 @@ that names the key.
 | ------------------------ | --------------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `branches.production`    | Branch name                             | Required     | The branch that goes to production                                                                                                            |
 | `branches.staging`       | Branch name                             | None         | The branch where tasks are merged first, in a repository with two branches                                                                    |
+| `branches.exempt`        | List of patterns                        | Empty        | The branches whose name C27 does not look at, such as `dependabot/**`                                                                         |
 | `commands.format`        | List of strings, at least one           | Not declared | The program that checks the formatting, and its arguments                                                                                     |
 | `commands.lint`          | List of strings, at least one           | Not declared | The program that runs the lint, and its arguments                                                                                             |
 | `commands.typecheck`     | List of strings, at least one           | Not declared | The program that checks the types, and its arguments                                                                                          |
@@ -407,6 +408,10 @@ made of lower-case letters, digits and single hyphens: `t1-16-branch-name`
 and `fix-typo` pass, and `main`, `fix/typo` and `t1-16` do not. The rule
 is `branch-name-format`. C27 says it is not covered when `HEAD` is not on
 a branch. It runs at every level.
+
+A program that opens pull requests names its own branches. A branch that
+matches a [pattern](#patterns) of `branches.exempt` passes with any name.
+Every other check still looks at the change.
 
 ## The report
 

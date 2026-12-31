@@ -35,6 +35,15 @@ const TEXT = readFileSync(
 );
 const load = (): Workflow => parse(TEXT) as Workflow;
 
+/** The file that calls the gate on the pull requests of this repository. */
+const loadCaller = (): Workflow =>
+  parse(
+    readFileSync(
+      new URL("../../.github/workflows/gate.yml", import.meta.url),
+      "utf8",
+    ),
+  ) as Workflow;
+
 const PULL = "github.event.pull_request";
 const MERGED = "steps.merge.outputs.merged == 'yes'";
 
@@ -391,6 +400,18 @@ test.each(KEPT)("the check catches %s without %s", (name, text) => {
   expect(problems(workflow)).toEqual([`${name}: lost ${text}`]);
 });
 
+/** Puts the value in that place of the file. */
+function damage(workflow: Workflow, path: string, value: unknown): void {
+  const keys = path.split(".");
+  const last = keys.pop() ?? "";
+  let place: object = workflow;
+  for (const key of keys) {
+    if (!Reflect.has(place, key)) Reflect.set(place, key, {});
+    place = Reflect.get(place, key) as object;
+  }
+  Reflect.set(place, last, value);
+}
+
 const TOKEN = "${{ github.token }}";
 
 /** Each damage is a path of the file, with what goes there instead. */
@@ -448,13 +469,81 @@ test.each<[path: string, value: unknown, problem: string]>([
   ["jobs.verdict.steps.6.if", "failure()", "verdict: other step 6"],
 ])("the check catches %s as %j", (path, value, problem) => {
   const workflow = load();
-  const keys = path.split(".");
-  const last = keys.pop() ?? "";
-  let place: object = workflow;
-  for (const key of keys) {
-    if (!Reflect.has(place, key)) Reflect.set(place, key, {});
-    place = Reflect.get(place, key) as object;
-  }
-  Reflect.set(place, last, value);
+  damage(workflow, path, value);
   expect(problems(workflow)).toContain(problem);
+});
+
+/** The whole file but for its setup. */
+const CALLER = {
+  name: "Gate",
+  on: {
+    pull_request_target: {
+      branches: ["main"],
+      types: ["opened", "synchronize", "reopened", "edited"],
+    },
+  },
+  permissions: {},
+  jobs: {
+    gate: {
+      name: "gate",
+      if: "github.event.action != 'edited' || github.event.changes.title || github.event.changes.base",
+      permissions: {
+        contents: "read",
+        "pull-requests": "write",
+        statuses: "write",
+      },
+      uses: "./.github/workflows/kletus.yml",
+      with: {},
+    },
+  },
+};
+
+/** The commands that prepare this repository, with the gitleaks of `read`. */
+function expectedSetup(): string {
+  const { GITLEAKS_VERSION: version = "", GITLEAKS_SHA256: hash = "" } =
+    load().jobs.read?.env ?? {};
+  expect(version).not.toBe("");
+  expect(hash).toMatch(/^[0-9a-f]{64}$/);
+  return `(
+  cd "\${RUNNER_TEMP}"
+  curl --fail --silent --show-error --location --output gitleaks.tar.gz \\
+    "https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_linux_x64.tar.gz"
+  echo "${hash}  gitleaks.tar.gz" | sha256sum --check
+  mkdir gitleaks
+  tar -xzf gitleaks.tar.gz -C gitleaks gitleaks
+  echo "\${RUNNER_TEMP}/gitleaks" >> "\${GITHUB_PATH}"
+)
+npm ci
+`;
+}
+
+function expectedCaller(): object {
+  const expected = structuredClone(CALLER);
+  Reflect.set(expected.jobs.gate.with, "setup", expectedSetup());
+  return expected;
+}
+
+test("the file that calls the gate is the expected one", () => {
+  expect(loadCaller()).toStrictEqual(expectedCaller());
+});
+
+test.each<[path: string, value: unknown]>([
+  ["on.pull_request", {}],
+  ["on.pull_request_target.branches", undefined],
+  ["on.pull_request_target.types", ["opened", "synchronize", "reopened"]],
+  ["permissions", undefined],
+  ["env.A", "a"],
+  ["concurrency", "gate"],
+  ["jobs.more", { steps: [] }],
+  ["jobs.gate.if", undefined],
+  ["jobs.gate.permissions", "write-all"],
+  ["jobs.gate.permissions.contents", "write"],
+  ["jobs.gate.uses", "a/b/.github/workflows/kletus.yml@main"],
+  ["jobs.gate.secrets", "inherit"],
+  ["jobs.gate.with.setup", "npm ci\n"],
+  ["jobs.gate.with.run-timeout", 60],
+])("the check catches the caller with %s as %j", (path, value) => {
+  const caller = loadCaller();
+  damage(caller, path, value);
+  expect(caller).not.toEqual(expectedCaller());
 });

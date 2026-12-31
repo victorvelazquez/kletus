@@ -228,6 +228,7 @@ test("the list of keys is the one of the schema", () => {
   expect(CONFIG_KEYS).toEqual([
     "branches.production",
     "branches.staging",
+    "branches.exempt",
     "commands.format",
     "commands.lint",
     "commands.typecheck",
@@ -296,7 +297,7 @@ test.each(["[]", "null", "600", '"main"'])(
 );
 
 const MINIMAL_CONFIG = {
-  branches: { production: "main", staging: null },
+  branches: { production: "main", staging: null, exempt: [] },
   commands: {
     format: null,
     lint: null,
@@ -415,6 +416,25 @@ test("the risk paths and the four newer path groups come out as declared", () =>
   });
 });
 
+test("the exempt branches come out as declared", () => {
+  const branches = { production: "main", exempt: ["bot/**", "sync-?"] };
+
+  expect(parseConfig(JSON.stringify({ branches }))).toEqual({
+    ok: true,
+    config: { ...MINIMAL_CONFIG, branches: { ...branches, staging: null } },
+  });
+});
+
+test.each([
+  ["bot/**", PATTERNS],
+  [[1], PATTERNS],
+  [["bot/[a]"], "has an invalid pattern: bot/[a]"],
+])("the exempt branches cannot be %j", (exempt, message) => {
+  expect(problemsOf({ branches: { production: "main", exempt } })).toEqual([
+    { key: "branches.exempt", message },
+  ]);
+});
+
 test("the keys of the fast checks come out as declared", () => {
   const value = {
     branches: { production: "main" },
@@ -493,7 +513,7 @@ test("the complete example is valid", () => {
   expect(parseConfig(text)).toEqual({
     ok: true,
     config: {
-      branches: { production: "main", staging: "develop" },
+      branches: { production: "main", staging: "develop", exempt: [] },
       commands: {
         format: null,
         lint: ["npm", "run", "lint"],

@@ -5,8 +5,9 @@
 change. It trusts less than `check` does: whoever wrote the change does not
 choose the rules.
 
-No repository runs it in CI yet: [its workflow](#the-workflow) has not run on
-GitHub, and the [roadmap](roadmap.md) says what is left.
+This repository calls [its workflow](#the-workflow) on each pull request, next
+to the provisional CI. The gate is not required yet: the
+[roadmap](roadmap.md) says what is left.
 
 ## Usage
 
@@ -165,6 +166,19 @@ What the workflow does not stop:
 A repository that keeps files with CRLF and has `text` in `.gitattributes`
 has changes on disk as soon as it is cloned, so its result is `incomplete`.
 Run `git add --renormalize .` and commit.
+
+### Calling it
+
+`.github/workflows/gate.yml` is the call of this repository. The file has to
+be in the default branch, so the pull request that adds it is not judged.
+
+- Its event is `pull_request_target`, with the types `opened`, `synchronize`,
+  `reopened` and `edited`. An edit can change the title or the base; the job
+  skips one that changes neither.
+- Its job gives the workflow `contents: read`, `pull-requests: write` and
+  `statuses: write`, and no secret.
+- GitHub blocks `pull_request_target` in public repositories unless a policy
+  allows it, in Settings, Actions, Policies. Allow it only for this file.
 
 ## kletus publish
 
