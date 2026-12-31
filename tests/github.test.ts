@@ -176,6 +176,8 @@ test.each([
   "octo/.",
   "octo/..",
   "../repo",
+  "octo/...",
+  ".../repo",
   "o/r?x",
   "o/r\n",
 ])("%j is not the name of a repository", (repository) => {
