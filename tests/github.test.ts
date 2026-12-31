@@ -6,6 +6,7 @@ import {
   type Failure,
   type FakeComment,
   type FakeGitHub,
+  type FakePull,
   REPOSITORY,
   startFakeGitHub,
   TOKEN,
@@ -236,6 +237,175 @@ test("each request has 30 seconds of its own", async () => {
 test.each([0, -1, 1.5, NaN])("%s is not a pull request", async (pull) => {
   const server = await startFakeGitHub();
   expect(await errorOf(client(server).comment(pull, NEW))).toBe(
+    "the number of the pull request is not valid",
+  );
+  expect(server.requests).toEqual([]);
+});
+
+const HEAD = "a".repeat(40);
+const OTHER = "b".repeat(40);
+
+const pull = (number: number, changes: Partial<FakePull> = {}): FakePull => ({
+  number,
+  state: "open",
+  title: "feat(x): y",
+  head: { sha: HEAD, ref: "feat-y" },
+  base: { ref: "main" },
+  ...changes,
+});
+const READ = {
+  number: 7,
+  head: HEAD,
+  base: "main",
+  branch: "feat-y",
+  title: "feat(x): y",
+};
+const STATUS = {
+  context: "kletus/main",
+  state: "failure",
+  description: "x",
+  url: "https://example.invalid/run",
+} as const;
+
+test("a status has its commit, its name and its link", async () => {
+  const server = await startFakeGitHub();
+  for (const state of ["success", "failure", "error"] as const) {
+    await client(server).setStatus(HEAD, { ...STATUS, state });
+  }
+  expect(server.statuses).toEqual(
+    ["success", "failure", "error"].map((state) => ({
+      commit: HEAD,
+      context: "kletus/main",
+      state,
+      description: "x",
+      target_url: "https://example.invalid/run",
+    })),
+  );
+});
+
+test("the description of a status is cut at 140 characters", async () => {
+  const server = await startFakeGitHub();
+  const start = `1${"x".repeat(138)}2`;
+  for (const description of [start, `${start}3`]) {
+    await client(server).setStatus(HEAD, { ...STATUS, description });
+  }
+  expect(server.statuses.map((item) => item["description"])).toEqual([
+    start,
+    start,
+  ]);
+});
+
+test("it reads the pull request it is asked for", async () => {
+  const server = await startFakeGitHub(
+    [],
+    [pull(1, { title: "other" }), pull(7)],
+  );
+  expect(await client(server).readPull(7)).toEqual(READ);
+  expect(server.requests).toEqual(["GET /pulls/7"]);
+});
+
+test("it finds the open pull requests of a commit into a branch, on every page", async () => {
+  const head = { sha: OTHER, ref: "feat-y" };
+  const server = await startFakeGitHub(
+    [],
+    [
+      pull(1, { state: "closed" }),
+      pull(2, { base: { ref: "staging" } }),
+      pull(7),
+      ...Array.from({ length: 99 }, (_, i) => pull(i + 100, { head })),
+      pull(8),
+    ],
+  );
+  expect(await client(server).openPulls(HEAD, "main")).toEqual([
+    READ,
+    { ...READ, number: 8 },
+  ]);
+  expect(server.requests).toEqual([
+    "GET /pulls?state=open&base=main&per_page=100&page=1",
+    "GET /pulls?state=open&base=main&per_page=100&page=2",
+  ]);
+});
+
+test("the name of a branch does not change the request", async () => {
+  const base = "a&state=closed#é+/b";
+  const server = await startFakeGitHub([], [pull(7, { base: { ref: base } })]);
+  expect(await client(server).openPulls(HEAD, base)).toEqual([
+    { ...READ, base },
+  ]);
+});
+
+test.each<[string, unknown]>([
+  ["nothing", null],
+  ["a list", []],
+  ["no head", { ...pull(7), head: null }],
+  ["no base", { ...pull(7), base: null }],
+  ["a number that is a text", { ...pull(7), number: "7" }],
+  ["no title", { ...pull(7), title: null }],
+  ["no commit", { ...pull(7), head: { ref: "a" } }],
+  ["no branch", { ...pull(7), head: { sha: HEAD } }],
+  ["no base branch", { ...pull(7), base: {} }],
+])("a pull request with %s is a failure", async (_name, answer) => {
+  const server = await startFakeGitHub();
+  server.failures.set("GET /pulls/7", { body: JSON.stringify(answer) });
+  expect(await errorOf(client(server).readPull(7))).toBe(
+    "GitHub answered no pull request",
+  );
+});
+
+test("a list with something else is a failure, not a shorter list", async () => {
+  const server = await startFakeGitHub();
+  for (const [answer, message] of [
+    [{}, "GitHub answered no list to GET /pulls"],
+    [[pull(7), {}], "GitHub answered no pull request"],
+  ] as const) {
+    server.failures.set("GET /pulls", { body: JSON.stringify(answer) });
+    expect(await errorOf(client(server).openPulls(HEAD, "main"))).toBe(message);
+  }
+});
+
+test("a request that GitHub rejects is a failure in each method", async () => {
+  const server = await startFakeGitHub([], [pull(7)]);
+  server.failures.set("", 403);
+  const github = client(server);
+  for (const [run, path] of [
+    [github.readPull(7), "GET /repos/octo/repo/pulls/7"],
+    [github.openPulls(HEAD, "main"), "GET /repos/octo/repo/pulls?"],
+    [github.setStatus(HEAD, STATUS), `POST /repos/octo/repo/statuses/${HEAD}`],
+  ] as const) {
+    expect(await errorOf(run)).toContain(`GitHub answered 403 to ${path}`);
+  }
+});
+
+test.each([
+  "",
+  "main",
+  "a".repeat(39),
+  "a".repeat(41),
+  "A".repeat(40),
+  "g".repeat(40),
+  `${HEAD}\n`,
+])("%j is not a commit", async (commit) => {
+  const server = await startFakeGitHub();
+  const github = client(server);
+  for (const run of [
+    github.setStatus(commit, STATUS),
+    github.openPulls(commit, "main"),
+  ]) {
+    expect(await errorOf(run)).toBe("the commit is not valid");
+  }
+  expect(server.requests).toEqual([]);
+});
+
+test("a commit can have any digit", async () => {
+  const commit = "0123456789abcdef".repeat(3).slice(0, 40);
+  const server = await startFakeGitHub();
+  await client(server).setStatus(commit, STATUS);
+  expect(server.statuses).toMatchObject([{ commit }]);
+});
+
+test("only a valid number is read", async () => {
+  const server = await startFakeGitHub();
+  expect(await errorOf(client(server).readPull(0))).toBe(
     "the number of the pull request is not valid",
   );
   expect(server.requests).toEqual([]);

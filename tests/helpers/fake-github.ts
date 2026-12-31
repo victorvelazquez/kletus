@@ -1,5 +1,6 @@
 // A stand-in for the API of GitHub, on this machine: no test uses the
-// network. It keeps the comments of one repository, and answers with them.
+// network. It keeps the comments, the pull requests and the statuses of one
+// repository, and answers with them.
 
 import { createServer } from "node:http";
 import type {
@@ -20,6 +21,15 @@ export interface FakeComment {
   body: string | null;
 }
 
+/** A pull request, as GitHub writes it. */
+export interface FakePull {
+  number: number;
+  state: "open" | "closed";
+  title: string;
+  head: { sha: string; ref: string };
+  base: { ref: string };
+}
+
 /**
  * How a request goes wrong. A number is the status of the answer, and `body`
  * is a whole answer with a good status. `silent` never starts, `stuck` stops
@@ -36,6 +46,8 @@ export interface FakeGitHub {
   /** The headers of each request. */
   headers: IncomingHttpHeaders[];
   comments: FakeComment[];
+  /** The statuses it received, each with its commit. */
+  statuses: Record<string, unknown>[];
   /** Makes the requests that start like this one fail: "GET /issues". */
   failures: Map<string, Failure>;
   stop(): Promise<void>;
@@ -46,9 +58,11 @@ export const BOT = { login: "github-actions[bot]", type: "Bot" };
 /** Starts a server on a free port. It stops when the test finishes. */
 export async function startFakeGitHub(
   comments: FakeComment[] = [],
+  pulls: FakePull[] = [],
 ): Promise<FakeGitHub> {
   const requests: string[] = [];
   const headers: IncomingHttpHeaders[] = [];
+  const statuses: Record<string, unknown>[] = [];
   const failures = new Map<string, Failure>();
 
   const answerTo = (
@@ -58,10 +72,30 @@ export async function startFakeGitHub(
   ): unknown => {
     const path = url.pathname.replace(`/repos/${REPOSITORY}`, "");
     const body = String(sent["body"]);
+    const query = url.searchParams;
+    const page = (list: unknown[]): unknown[] => {
+      const size = Number(query.get("per_page"));
+      const start = (Number(query.get("page")) - 1) * size;
+      return list.slice(start, start + size);
+    };
+    if (path === "/pulls" && method === "GET") {
+      return page(
+        pulls.filter(
+          ({ state, base }) =>
+            state === query.get("state") && base.ref === query.get("base"),
+        ),
+      );
+    }
+    const [, kind, key] = path.split("/");
+    if (kind === "pulls" && method === "GET") {
+      return pulls.find(({ number }) => String(number) === key);
+    }
+    if (kind === "statuses" && method === "POST") {
+      statuses.push({ commit: key, ...sent });
+      return { id: statuses.length };
+    }
     if (path === "/issues/7/comments" && method === "GET") {
-      const size = Number(url.searchParams.get("per_page"));
-      const start = (Number(url.searchParams.get("page")) - 1) * size;
-      return comments.slice(start, start + size);
+      return page(comments);
     }
     if (path === "/issues/7/comments" && method === "POST") {
       const id = 1000 + comments.length;
@@ -132,6 +166,7 @@ export async function startFakeGitHub(
     requests,
     headers,
     comments,
+    statuses,
     failures,
     stop,
   };
